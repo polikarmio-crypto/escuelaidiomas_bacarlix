@@ -14,6 +14,15 @@ class Gestion extends Model
         'estado_gestion',
     ];
 
+    protected $casts = [
+        'anio_gestion' => 'integer',
+    ];
+
+    public function esSoloLectura(): bool
+    {
+        return ((int) $this->anio_gestion < (int) date('Y')) || $this->estado_gestion !== 'Activa';
+    }
+
     public function paralelos()
     {
         return $this->hasMany(Paralelo::class, 'id_gestion', 'id_gestion');
