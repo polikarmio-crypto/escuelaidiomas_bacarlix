@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Programa extends Model
 {
+    use SoftDeletes;
     protected $table = 'programa';
     protected $primaryKey = 'id_programa';
 
@@ -14,6 +16,7 @@ class Programa extends Model
         'id_tipo_programa',
         'nombre_programa',
         'duracion_anios_programa',
+        'estado_programa',
     ];
 
     public function idioma()
