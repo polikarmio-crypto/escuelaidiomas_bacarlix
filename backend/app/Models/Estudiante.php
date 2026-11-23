@@ -12,6 +12,7 @@ class Estudiante extends Model
     protected $primaryKey = 'id_estudiante';
 
     protected $fillable = [
+        'codigo_eie',
         'ci_estudiante',
         'nombre_estudiante',
         'apellido_estudiante',
