@@ -44,4 +44,3 @@ class Asistencia extends Model
         return $this->belongsTo(Docente::class, 'id_docente', 'id_docente');
     }
 }
-
