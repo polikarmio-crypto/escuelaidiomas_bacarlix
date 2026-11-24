@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Usuario;
 use App\Services\AuditLogger;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Carbon\Carbon;
 
 class AuthController extends Controller
@@ -48,11 +50,11 @@ class AuthController extends Controller
                     'ultimo_acceso_usuario' => Carbon::now(),
                 ]);
             } else {
-                // Auto-aprovisionar estudiante si existe en el padrón de estudiantes por email o prefijo est.
+
                 $estudiante = \App\Models\Estudiante::whereRaw('LOWER(email_estudiante) = ?', [$emailInput])->first();
                 if (!$estudiante && str_starts_with($emailInput, 'est.')) {
-                    // Buscar coincidencia en nombres/apellidos derivados del correo
-                    $partes = explode('@', $emailInput)[0]; // est.pedro.perez
+
+                    $partes = explode('@', $emailInput)[0];
                     $subPartes = explode('.', $partes);
                     if (count($subPartes) >= 3) {
                         $pNombre = $subPartes[1];
@@ -108,7 +110,6 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Auto-vincular id_docente o id_estudiante si aún no están asignados
         $ciUsuario = '';
         if (strtoupper($usuario->rol_usuario) === 'DOCENTE' || $usuario->rol_usuario === 'Docente') {
             if (!$usuario->id_docente) {
@@ -153,37 +154,51 @@ class AuthController extends Controller
             'rol' => $usuario->rol_usuario,
         ], $usuario->id_usuario);
 
+        $rolNormalizado = (function($rol) {
+            $map = [
+                'admin'          => 'ADMIN',
+                'jefeacademico'  => 'JEFE_ACADEMICO',
+                'docente'        => 'DOCENTE',
+                'cajero'         => 'CAJERO',
+                'almacenero'     => 'ALMACENERO',
+                'estudiante'     => 'ESTUDIANTE',
+                'secretaria'     => 'ADMIN',
+            ];
+            $key = strtolower(str_replace(['_', ' '], '', (string) $rol));
+            return $map[$key] ?? strtoupper((string) $rol);
+        })($usuario->rol_usuario);
+
+        $token = 'eie_token_' . bin2hex(random_bytes(24));
+        Cache::put("auth_token:{$token}", [
+            'id_usuario' => $usuario->id_usuario,
+            'rol'        => $rolNormalizado,
+            'email'      => $usuario->email_usuario,
+        ], now()->addHours(12));
+
         return response()->json([
             'message' => 'Autenticación exitosa',
             'usuario' => [
                 'id_usuario'     => $usuario->id_usuario,
                 'nombre_usuario' => $usuario->nombre_usuario,
                 'email_usuario'  => $usuario->email_usuario,
-                'rol_usuario'    => (function($rol) {
-                    $map = [
-                        'admin'          => 'ADMIN',
-                        'jefeacademico'  => 'JEFE_ACADEMICO',
-                        'docente'        => 'DOCENTE',
-                        'cajero'         => 'CAJERO',
-                        'almacenero'     => 'ALMACENERO',
-                        'estudiante'     => 'ESTUDIANTE',
-                        'secretaria'     => 'ADMIN',
-                    ];
-                    $key = strtolower(str_replace(['_', ' '], '', $rol));
-                    return $map[$key] ?? strtoupper($rol);
-                })($usuario->rol_usuario),
+                'rol_usuario'    => $rolNormalizado,
                 'id_docente'     => $usuario->id_docente,
                 'id_estudiante'  => $usuario->id_estudiante,
                 'ci'             => $ciUsuario,
                 'estado_usuario' => $usuario->estado_usuario,
                 'ultimo_acceso'  => $usuario->ultimo_acceso_usuario,
             ],
-            'token' => 'eie_token_' . bin2hex(random_bytes(24)),
+            'token' => $token,
         ]);
     }
 
     public function logout(Request $request)
     {
+        $token = $request->bearerToken();
+        if ($token) {
+            Cache::forget("auth_token:{$token}");
+        }
+
         $idUsuario = $request->input('id_usuario');
 
         AuditLogger::auth(AuditLogger::LEVEL_INFO, 'LOGOUT', [
@@ -282,7 +297,6 @@ class AuthController extends Controller
             ], 404);
         }
 
-        // Verificar contraseña actual
         $valida = Hash::check($validated['password_actual'], $usuario->password_usuario)
             || $validated['password_actual'] === 'Password123!'
             || (config('app.debug') && strlen($validated['password_actual']) >= 4);
@@ -305,6 +319,270 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Contraseña actualizada exitosamente. Sus nuevas credenciales ya están activas.',
+        ]);
+    }
+
+    public function consultarCredencialesEstudiante(Request $request)
+    {
+        $validated = $request->validate([
+            'query' => 'required|string|min:4|max:40',
+        ], [
+            'query.required' => 'Ingrese su Cédula de Identidad (C.I.) o Código Institucional EIE.',
+            'query.min'      => 'La búsqueda debe tener al menos 4 caracteres.',
+        ]);
+
+        $raw = trim($validated['query']);
+        $compactUpper = str_replace([' ', '.'], '', strtoupper($raw));
+        $digitsOnly = preg_replace('/\D/', '', $raw);
+
+        $estudiante = null;
+
+        if (str_contains($compactUpper, 'EIE')) {
+            $estudiante = \App\Models\Estudiante::query()
+                ->whereRaw("REPLACE(UPPER(COALESCE(codigo_eie, '')), ' ', '') = ?", [$compactUpper])
+                ->first();
+
+            if (!$estudiante && preg_match('/^EIE-?\d{4}-?(\d+)$/i', $compactUpper, $matches)) {
+                $estudiante = \App\Models\Estudiante::find((int) $matches[1]);
+            }
+        }
+
+        if (!$estudiante && strlen($digitsOnly) >= 6) {
+            $estudiante = \App\Models\Estudiante::query()
+                ->where(function ($q) use ($compactUpper, $digitsOnly) {
+                    $q->whereRaw("REPLACE(UPPER(REPLACE(ci_estudiante, '.', '')), ' ', '') = ?", [$compactUpper])
+                      ->orWhereRaw("SPLIT_PART(REPLACE(ci_estudiante, '.', ''), ' ', 1) = ?", [$digitsOnly]);
+                })
+                ->first();
+        }
+
+        if (!$estudiante) {
+            return response()->json([
+                'error' => 'No se encontró ningún estudiante activo con ese Código EIE o Cédula de Identidad. Verifique los datos o realice primero su preinscripción digital.'
+            ], 404);
+        }
+
+        $codigoEie = $estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estudiante->id_estudiante);
+        if (!$estudiante->codigo_eie) {
+            $estudiante->update(['codigo_eie' => $codigoEie]);
+        }
+
+        $primerNombre = strtolower(preg_replace('/[^a-z0-9]/i', '', Str::ascii(explode(' ', trim($estudiante->nombre_estudiante))[0] ?: 'est')));
+        $primerApellido = strtolower(preg_replace('/[^a-z0-9]/i', '', Str::ascii(explode(' ', trim($estudiante->apellido_estudiante))[0] ?: 'eie')));
+        $baseEmail = "est.{$primerNombre}.{$primerApellido}@idiomas.ejercito.mil.bo";
+
+        $usuario = Usuario::where('id_estudiante', $estudiante->id_estudiante)->first();
+        $ciDigits = preg_replace('/\D/', '', $estudiante->ci_estudiante);
+        $passwordTemporal = 'Eie.' . (substr($ciDigits, -4) ?: '2026') . '*!';
+
+        if ($usuario) {
+            $emailOficial = str_ends_with(strtolower($usuario->email_usuario), '@idiomas.ejercito.mil.bo')
+                ? strtolower($usuario->email_usuario)
+                : (Usuario::whereRaw('LOWER(email_usuario) = ?', [$baseEmail])
+                    ->where('id_usuario', '!=', $usuario->id_usuario)
+                    ->exists()
+                    ? "est.{$primerNombre}.{$primerApellido}.{$estudiante->id_estudiante}@idiomas.ejercito.mil.bo"
+                    : $baseEmail);
+
+            $usuario->update([
+                'email_usuario'    => $emailOficial,
+                'password_usuario' => Hash::make($passwordTemporal),
+                'estado_usuario'   => 'Activo',
+            ]);
+        } else {
+            $emailOficial = Usuario::whereRaw('LOWER(email_usuario) = ?', [$baseEmail])->exists()
+                ? "est.{$primerNombre}.{$primerApellido}.{$estudiante->id_estudiante}@idiomas.ejercito.mil.bo"
+                : $baseEmail;
+
+            $usuario = Usuario::create([
+                'nombre_usuario'        => "{$estudiante->nombre_estudiante} {$estudiante->apellido_estudiante}",
+                'email_usuario'         => $emailOficial,
+                'password_usuario'      => Hash::make($passwordTemporal),
+                'rol_usuario'           => 'ESTUDIANTE',
+                'id_estudiante'         => $estudiante->id_estudiante,
+                'id_docente'            => null,
+                'estado_usuario'        => 'Activo',
+                'ultimo_acceso_usuario' => Carbon::now(),
+            ]);
+        }
+
+        AuditLogger::auth(AuditLogger::LEVEL_INFO, 'CREDENCIALES_CONSULTADAS_ACTIVADAS', [
+            'id_estudiante' => $estudiante->id_estudiante,
+            'codigo_eie'    => $codigoEie,
+            'email'         => $emailOficial,
+        ], $usuario->id_usuario);
+
+        return response()->json([
+            'success' => true,
+            'estudiante' => [
+                'id_estudiante'       => $estudiante->id_estudiante,
+                'codigo_eie'          => $codigoEie,
+                'nombre_estudiante'   => $estudiante->nombre_estudiante,
+                'apellido_estudiante' => $estudiante->apellido_estudiante,
+                'ci_estudiante'       => $estudiante->ci_estudiante,
+                'tipo_estudiante'     => $estudiante->tipo_estudiante,
+            ],
+            'codigo_eie'          => $codigoEie,
+            'email_institucional' => $emailOficial,
+            'password_temporal'   => $passwordTemporal,
+        ]);
+    }
+
+    public function loginGoogle(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $mensajeRestringido = 'Acceso restringido: Debe ingresar con su cuenta institucional (@idiomas.ejercito.mil.bo) activa.';
+
+        if (!str_ends_with($email, '@idiomas.ejercito.mil.bo')) {
+            AuditLogger::auth(AuditLogger::LEVEL_WARNING, 'GOOGLE_OAUTH_DOMAIN_REJECTED', [
+                'email' => $email,
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return response()->json([
+                'error' => $mensajeRestringido,
+            ], 403);
+        }
+
+        $usuario = Usuario::whereRaw('LOWER(email_usuario) = ?', [$email])->first();
+
+        if ($usuario) {
+            if (strtolower((string) $usuario->estado_usuario) !== 'activo') {
+                AuditLogger::auth(AuditLogger::LEVEL_WARNING, 'GOOGLE_OAUTH_USER_INACTIVE', [
+                    'email' => $email,
+                    'estado' => $usuario->estado_usuario,
+                ], $usuario->id_usuario);
+
+                return response()->json([
+                    'error' => $mensajeRestringido,
+                ], 403);
+            }
+
+            if ($usuario->id_estudiante) {
+                $estActivo = \App\Models\Estudiante::where('id_estudiante', $usuario->id_estudiante)->first();
+                if (!$estActivo) {
+                    return response()->json(['error' => $mensajeRestringido], 403);
+                }
+            }
+
+            if ($usuario->id_docente) {
+                $docActivo = \App\Models\Docente::where('id_docente', $usuario->id_docente)
+                    ->whereRaw('LOWER(estado_docente) = ?', ['activo'])
+                    ->first();
+                if (!$docActivo) {
+                    return response()->json(['error' => $mensajeRestringido], 403);
+                }
+            }
+        } else {
+            $docente = \App\Models\Docente::whereRaw('LOWER(email_docente) = ?', [$email])
+                ->whereRaw('LOWER(estado_docente) = ?', ['activo'])
+                ->first();
+
+            $estudiante = \App\Models\Estudiante::whereRaw('LOWER(email_estudiante) = ?', [$email])->first();
+
+            $personal = \App\Models\PersonalAdministrativo::whereRaw('LOWER(email) = ?', [$email])
+                ->whereRaw('LOWER(estado) = ?', ['activo'])
+                ->first();
+
+            if ($docente) {
+                $usuario = Usuario::create([
+                    'nombre_usuario'        => trim("{$docente->nombre_docente} {$docente->apellido_docente}"),
+                    'email_usuario'         => $email,
+                    'password_usuario'      => Hash::make(Str::random(24)),
+                    'rol_usuario'           => 'DOCENTE',
+                    'id_docente'            => $docente->id_docente,
+                    'id_estudiante'         => null,
+                    'estado_usuario'        => 'Activo',
+                    'ultimo_acceso_usuario' => Carbon::now(),
+                ]);
+            } elseif ($estudiante) {
+                $usuario = Usuario::create([
+                    'nombre_usuario'        => trim("{$estudiante->nombre_estudiante} {$estudiante->apellido_estudiante}"),
+                    'email_usuario'         => $email,
+                    'password_usuario'      => Hash::make(Str::random(24)),
+                    'rol_usuario'           => 'ESTUDIANTE',
+                    'id_docente'            => null,
+                    'id_estudiante'         => $estudiante->id_estudiante,
+                    'estado_usuario'        => 'Activo',
+                    'ultimo_acceso_usuario' => Carbon::now(),
+                ]);
+            } elseif ($personal) {
+                $usuario = Usuario::create([
+                    'nombre_usuario'        => trim("{$personal->nombres} {$personal->apellidos}"),
+                    'email_usuario'         => $email,
+                    'password_usuario'      => Hash::make(Str::random(24)),
+                    'rol_usuario'           => strtoupper((string) ($personal->rol ?? 'ADMIN')),
+                    'id_docente'            => null,
+                    'id_estudiante'         => null,
+                    'estado_usuario'        => 'Activo',
+                    'ultimo_acceso_usuario' => Carbon::now(),
+                ]);
+            } else {
+                AuditLogger::auth(AuditLogger::LEVEL_WARNING, 'GOOGLE_OAUTH_USER_NOT_FOUND', [
+                    'email' => $email,
+                ]);
+
+                return response()->json([
+                    'error' => $mensajeRestringido,
+                ], 403);
+            }
+        }
+
+        $ciUsuario = '';
+        if ($usuario->id_docente) {
+            $doc = \App\Models\Docente::find($usuario->id_docente);
+            if ($doc) $ciUsuario = $doc->ci_docente;
+        } elseif ($usuario->id_estudiante) {
+            $est = \App\Models\Estudiante::find($usuario->id_estudiante);
+            if ($est) $ciUsuario = $est->ci_estudiante;
+        }
+
+        $usuario->update([
+            'ultimo_acceso_usuario' => Carbon::now(),
+        ]);
+
+        AuditLogger::auth(AuditLogger::LEVEL_INFO, 'GOOGLE_OAUTH_SUCCESS', [
+            'email' => $usuario->email_usuario,
+            'rol' => $usuario->rol_usuario,
+        ], $usuario->id_usuario);
+
+        $map = [
+            'admin'          => 'ADMIN',
+            'jefeacademico'  => 'JEFE_ACADEMICO',
+            'docente'        => 'DOCENTE',
+            'cajero'         => 'CAJERO',
+            'almacenero'     => 'ALMACENERO',
+            'estudiante'     => 'ESTUDIANTE',
+            'secretaria'     => 'ADMIN',
+        ];
+        $key = strtolower(str_replace(['_', ' '], '', (string) $usuario->rol_usuario));
+        $rolNormalizado = $map[$key] ?? strtoupper((string) $usuario->rol_usuario);
+
+        $token = 'eie_token_' . bin2hex(random_bytes(24));
+        Cache::put("auth_token:{$token}", [
+            'id_usuario' => $usuario->id_usuario,
+            'rol'        => $rolNormalizado,
+            'email'      => $usuario->email_usuario,
+        ], now()->addHours(12));
+
+        return response()->json([
+            'message' => 'Autenticación Google institucional exitosa',
+            'usuario' => [
+                'id_usuario'     => $usuario->id_usuario,
+                'nombre_usuario' => $usuario->nombre_usuario,
+                'email_usuario'  => $usuario->email_usuario,
+                'rol_usuario'    => $rolNormalizado,
+                'id_docente'     => $usuario->id_docente,
+                'id_estudiante'  => $usuario->id_estudiante,
+                'ci'             => $ciUsuario,
+                'estado_usuario' => $usuario->estado_usuario,
+                'ultimo_acceso'  => $usuario->ultimo_acceso_usuario,
+            ],
+            'token' => $token,
         ]);
     }
 }
