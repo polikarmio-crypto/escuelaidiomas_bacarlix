@@ -36,37 +36,34 @@ public class AnalyticsResource {
     @Inject
     PrediccionRendimientoService prediccionRendimientoService;
 
-    // DTOs para Request y Response de Asignación Óptima
     public static class AsignacionRequest {
         public List<String> paralelos;
         public String idiomaRequerido;
         public List<DocenteCandidato> candidatos;
     }
 
-    // DTOs para Teoría de Colas (M/M/c)
     public static class QueueMmcRequest {
-        public double lambda; // Tasa de llegada (clientes/hora)
-        public double mu;     // Tasa de servicio por ventanilla (clientes/hora)
-        public int c;         // Cantidad de ventanillas/cajas activas
+        public double lambda;
+        public double mu;
+        public int c;
     }
 
     public static class QueueMmcResponse {
         public double lambda;
         public double mu;
         public int c;
-        public double rho;               // Utilización del sistema (0 a 1)
-        public double p0;                // Probabilidad de sistema vacío
-        public double erlangC;           // Probabilidad de espera (C de Erlang)
-        public double lq;                // Cantidad promedio en cola
-        public double l;                 // Cantidad promedio en sistema (cola + servicio)
-        public double wqMinutos;         // Tiempo promedio en cola (minutos)
-        public double wsMinutos;         // Tiempo promedio total en sistema (minutos)
+        public double rho;
+        public double p0;
+        public double erlangC;
+        public double lq;
+        public double l;
+        public double wqMinutos;
+        public double wsMinutos;
         public boolean esEstable;
         public String diagnostico;
         public String recomendacionMilitar;
     }
 
-    // DTOs para Métodos Numéricos
     public static class MinimosCuadradosRequest {
         public List<PuntoData> puntos;
         public List<Double> periodosFuturos;
@@ -79,9 +76,9 @@ public class AnalyticsResource {
     }
 
     public static class SimplexRequest {
-        public double[] c;          // Coeficientes función objetivo
-        public double[][] A;        // Matriz de restricciones
-        public double[] b;          // Lado derecho (RHS)
+        public double[] c;
+        public double[][] A;
+        public double[] b;
     }
 
     @GET
@@ -113,18 +110,6 @@ public class AnalyticsResource {
         return Response.ok(status).build();
     }
 
-    // =========================================================================
-    // H3: PREDICCIÓN DE RENDIMIENTO ACADÉMICO Y RIESGO DE DESERCIÓN
-    // =========================================================================
-
-    /**
-     * Predicción individual de rendimiento para un estudiante.
-     * Implementa el flujo completo de las Figuras 5.1, 5.2 y 5.3 del H3.
-     *
-     * Entrada: calificaciones por libro (x_i, y_i), programa, id del estudiante.
-     * Salida: recta ajustada y=ax+b, R², proyección ŷ_p al siguiente examen de
-     *         nivel, y clasificación de riesgo (ALTO/MEDIO/BAJO).
-     */
     @POST
     @Path("/prediccion-rendimiento")
     public Response predecirRendimiento(PrediccionRequest req) {
@@ -147,11 +132,6 @@ public class AnalyticsResource {
         }
     }
 
-    /**
-     * Recálculo por lotes al cierre de cada rotación docente de 15 días (Figura 5.4).
-     * Recorre las inscripciones activas y genera el reporte de estudiantes en riesgo
-     * MEDIO y ALTO para el Jefe Académico.
-     */
     @POST
     @Path("/prediccion-rendimiento/lote")
     public Response recalcularLote(LoteRequest req) {
@@ -171,11 +151,6 @@ public class AnalyticsResource {
         }
     }
 
-    /**
-     * Caso de validación con los datos hipotéticos del documento H3 (Tabla 5.3, §5.2.1).
-     * Permite verificar que el algoritmo reproduce exactamente los resultados esperados:
-     *   a ≈ -3.314, b ≈ 81.933, R² ≈ 0.936, ŷ_12 ≈ 42.16 → Riesgo ALTO
-     */
     @GET
     @Path("/prediccion-rendimiento/validacion-h3")
     public Response casoValidacionH3() {
@@ -200,11 +175,6 @@ public class AnalyticsResource {
         }
     }
 
-    // =========================================================================
-    // MÉTODOS NUMÉRICOS GENERALES
-    // =========================================================================
-
-    // 1. MÍNIMOS CUADRADOS (SUMA DE CUADRADOS DE LAS DIFERENCIAS)
     @POST
     @Path("/minimos-cuadrados")
     public Response calcularMinimosCuadrados(MinimosCuadradosRequest req) {
@@ -227,7 +197,6 @@ public class AnalyticsResource {
         }
     }
 
-    // 2. INTERPOLACIÓN POR DIFERENCIAS DIVIDIDAS DE NEWTON
     @POST
     @Path("/interpolacion-newton")
     public Response calcularNewton(NewtonRequest req) {
@@ -250,7 +219,6 @@ public class AnalyticsResource {
         }
     }
 
-    // 3. INVESTIGACIÓN OPERATIVA: SIMPLEX
     @POST
     @Path("/simplex")
     public Response resolverSimplex(SimplexRequest req) {
@@ -273,7 +241,6 @@ public class AnalyticsResource {
         }
     }
 
-    // 4. ASIGNACIÓN ÓPTIMA DOCENTE
     @POST
     @Path("/asignacion-optima")
     public Response calcularAsignacion(AsignacionRequest request) {
@@ -303,7 +270,6 @@ public class AnalyticsResource {
         )).build();
     }
 
-    // 5. TEORÍA DE COLAS M/M/c
     @POST
     @Path("/teoria-colas/mmc")
     public Response evaluarColaMmc(QueueMmcRequest req) {
@@ -321,8 +287,8 @@ public class AnalyticsResource {
         resp.mu = req.mu;
         resp.c = req.c;
 
-        double r = req.lambda / req.mu; // Intensidad de tráfico
-        double rho = r / req.c;         // Factor de utilización
+        double r = req.lambda / req.mu;
+        double rho = r / req.c;
         resp.rho = Math.round(rho * 10000.0) / 10000.0;
 
         if (rho >= 1.0) {
@@ -334,7 +300,6 @@ public class AnalyticsResource {
 
         resp.esEstable = true;
 
-        // Cálculo de P0 (Probabilidad de que el sistema esté vacío)
         double sumatoria = 0.0;
         for (int n = 0; n < req.c; n++) {
             sumatoria += Math.pow(r, n) / factorial(n);
@@ -343,27 +308,21 @@ public class AnalyticsResource {
         double p0 = 1.0 / (sumatoria + terminoC);
         resp.p0 = Math.round(p0 * 10000.0) / 10000.0;
 
-        // Fórmula C de Erlang (probabilidad de que un estudiante tenga que esperar)
         double erlangC = terminoC * p0;
         resp.erlangC = Math.round(erlangC * 10000.0) / 10000.0;
 
-        // Longitud promedio de cola de espera Lq
         double lq = (erlangC * rho) / (1.0 - rho);
         resp.lq = Math.round(lq * 100.0) / 100.0;
 
-        // Tiempo promedio de espera en cola Wq (horas -> minutos)
         double wqHoras = lq / req.lambda;
         resp.wqMinutos = Math.round(wqHoras * 60.0 * 100.0) / 100.0;
 
-        // Tiempo promedio total en sistema Ws (horas -> minutos)
         double wsHoras = wqHoras + (1.0 / req.mu);
         resp.wsMinutos = Math.round(wsHoras * 60.0 * 100.0) / 100.0;
 
-        // Cantidad promedio total en el sistema L
         double l = req.lambda * wsHoras;
         resp.l = Math.round(l * 100.0) / 100.0;
 
-        // Diagnóstico y recomendación táctica
         if (resp.wqMinutos > 15.0 || resp.rho > 0.80) {
             resp.diagnostico = "SATURACIÓN MODERADA/ALTA: El tiempo de espera en ventanilla supera los 15 minutos o la utilización supera el 80%.";
             resp.recomendacionMilitar = "Habilitar 1 ventanilla de refuerzo para reducir Wq a menos de 5 minutos.";

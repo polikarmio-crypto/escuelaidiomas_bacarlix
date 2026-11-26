@@ -24,7 +24,7 @@ public class AsignacionDocenteService {
     }
 
     public static class AsignacionOptima {
-        
+
         public String codigoParalelo;
         public String idioma;
         public Long idDocenteAsignado;
@@ -40,12 +40,6 @@ public class AsignacionDocenteService {
         }
     }
 
-    /**
-     * Resuelve el modelo de asignación docente cumpliendo:
-     * 1. Rotación obligatoria si días en aula >= 15 días.
-     * 2. Compatibilidad del docente con el idioma del paralelo.
-     * 3. Equidad en la carga horaria semanal.
-     */
     public List<AsignacionOptima> calcularAsignacionOptima(
             List<String> paralelos,
             String idiomaRequerido,
@@ -62,7 +56,6 @@ public class AsignacionDocenteService {
                 if (!d.disponible) continue;
                 if (!d.idiomasHabilitados.contains(idiomaRequerido)) continue;
 
-                // Prioridad a docentes que no hayan alcanzado el límite de 15 días o que estén rotando
                 if (d.diasEnParaleloActual < 15) {
                     mejorCandidato = d;
                     break;
