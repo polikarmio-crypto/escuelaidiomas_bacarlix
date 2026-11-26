@@ -3,56 +3,25 @@ package bo.mil.ejercito.idiomas.service;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.*;
 
-/**
- * Servicio Predictivo de Rendimiento Académico — H3 Proyecto Semestral MN
- *
- * Implementa el modelo numérico del documento H3:
- * - Ajuste lineal por mínimos cuadrados (Figura 5.2)
- * - Proyección al siguiente examen de nivel (Ecuación 4.10)
- * - Clasificación de riesgo de deserción R(x_p) (Figura 5.3, Ecuación 4.11)
- * - Recálculo por lotes al cierre de rotación docente (Figura 5.4)
- *
- * Parámetros de configuración (Tabla 5.2 del H3):
- *   n_min = 3 libros evaluados
- *   Rango de calificaciones: [0, 100]
- *   Libros de examen de nivel: {6, 12, 18, 24, 30, 36}
- *   ALTO:  ŷ_p < 51  OR  a < -3.0
- *   MEDIO: 51 ≤ ŷ_p < 65  OR  -3.0 ≤ a < 0
- *   BAJO:  ŷ_p ≥ 65  AND  a ≥ 0
- */
 @ApplicationScoped
 public class PrediccionRendimientoService {
 
-    // =========================================================================
-    // CONSTANTES DE CONFIGURACIÓN (Tabla 5.2 del documento H3)
-    // =========================================================================
-    /** Número mínimo de libros evaluados para que el ajuste sea significativo */
     public static final int N_MIN = 3;
 
-    /** Libros en los que se rinden exámenes de nivel (múltiplos de 6) */
     public static final int[] EXAMENES_NIVEL = {6, 12, 18, 24, 30, 36};
 
-    /** Nota mínima de aprobación institucional */
     public static final double NOTA_APROBACION = 71.0;
 
-    /** Umbral inferior de riesgo ALTO por proyección */
     public static final double UMBRAL_ALTO = 51.0;
 
-    /** Umbral inferior de riesgo MEDIO por proyección */
     public static final double UMBRAL_MEDIO = 65.0;
 
-    /** Umbral de pendiente para riesgo ALTO */
     public static final double PENDIENTE_ALTO = -3.0;
 
-    // =========================================================================
-    // DTOs
-    // =========================================================================
-
-    /** Entrada: calificación de un libro evaluado */
     public static class CalificacionLibro {
-        /** Número de libro (x_i ∈ {1, 2, ..., 36}) */
+
         public int libro;
-        /** Calificación obtenida (y_i ∈ [0, 100]) */
+
         public double nota;
 
         public CalificacionLibro() {}
@@ -62,70 +31,58 @@ public class PrediccionRendimientoService {
         }
     }
 
-    /** Fila de la tabla de dispersión y residuos (Tabla 5.3 del H3) */
     public static class FilaAjuste {
-        public int libro;          // x_i
-        public double nota;        // y_i (observada)
-        public double notaAjustada; // ŷ_i = a*x_i + b
-        public double residuo;     // e_i = y_i - ŷ_i
-        public double residuoCuadrado; // e_i²
+        public int libro;
+        public double nota;
+        public double notaAjustada;
+        public double residuo;
+        public double residuoCuadrado;
     }
 
-    /** Resultado completo de la predicción para un estudiante (Figuras 5.1-5.3) */
     public static class PrediccionResultado {
-        // Datos del estudiante
+
         public Long idEstudiante;
         public String nombreEstudiante;
         public String programa;
 
-        // Datos de entrada
-        public int librosEvaluados;        // n
-        public boolean datosInsuficientes; // true si n < N_MIN
+        public int librosEvaluados;
+        public boolean datosInsuficientes;
 
-        // Coeficientes del modelo (Ecuaciones 4.7, 4.8)
-        public double pendienteA;          // a (tasa de variación del rendimiento)
-        public double interceptoB;         // b (desempeño base)
-        public String ecuacionRecta;       // "y = ax + b"
+        public double pendienteA;
+        public double interceptoB;
+        public String ecuacionRecta;
 
-        // Sumatorias del cálculo (§5.2.1)
         public double sumX;
         public double sumY;
         public double sumX2;
         public double sumXY;
 
-        // Medidas de ajuste (Ecuación 4.9)
-        public double ssRes;               // SS_res = Σ(y_i - ŷ_i)²
-        public double ssTot;               // SS_tot = Σ(y_i - ȳ)²
-        public double r2;                  // Coeficiente de determinación R²
+        public double ssRes;
+        public double ssTot;
+        public double r2;
 
-        // Proyección (Ecuación 4.10)
-        public int libroExamenNivel;       // x_p (siguiente examen de nivel)
-        public double notaProyectada;      // ŷ_p = a*x_p + b (acotada a [0, 100])
+        public int libroExamenNivel;
+        public double notaProyectada;
 
-        // Clasificación de riesgo (Ecuación 4.11, Figura 5.3)
-        public String nivelRiesgo;         // "ALTO", "MEDIO" o "BAJO"
-        public String mensajeAlerta;       // Descripción textual de la alerta
+        public String nivelRiesgo;
+        public String mensajeAlerta;
 
-        // Tabla detallada de ajuste (Tabla 5.3)
         public List<FilaAjuste> tablaAjuste;
     }
 
-    /** Solicitud de predicción individual */
     public static class PrediccionRequest {
         public Long idEstudiante;
         public String nombreEstudiante;
         public String programa;
         public List<CalificacionLibro> calificaciones;
-        /** Libro de examen de nivel a proyectar (opcional; si no se indica, se calcula automáticamente) */
+
         public Integer libroExamenNivelObjetivo;
     }
 
-    /** Solicitud de recálculo por lotes (Figura 5.4) */
     public static class LoteRequest {
         public List<PrediccionRequest> estudiantes;
     }
 
-    /** Resultado del recálculo por lotes */
     public static class LoteResultado {
         public int totalEstudiantes;
         public int datosInsuficientes;
@@ -133,20 +90,9 @@ public class PrediccionRendimientoService {
         public int riesgoMedio;
         public int riesgoBajo;
         public List<PrediccionResultado> resultados;
-        public List<PrediccionResultado> alertas; // Solo MEDIO y ALTO
+        public List<PrediccionResultado> alertas;
     }
 
-    // =========================================================================
-    // 1. PREDICCIÓN INDIVIDUAL (Figuras 5.1 + 5.2 + 5.3)
-    // =========================================================================
-
-    /**
-     * Ejecuta el flujo completo del servicio predictivo para un estudiante:
-     * 1. Verifica n >= N_MIN (Tabla 5.2)
-     * 2. Ajusta la recta y = ax + b por mínimos cuadrados (Figura 5.2)
-     * 3. Proyecta ŷ_p para el siguiente examen de nivel (Ecuación 4.10)
-     * 4. Clasifica el riesgo de deserción R(x_p) (Figura 5.3, Ecuación 4.11)
-     */
     public PrediccionResultado predecir(PrediccionRequest request) {
         if (request == null || request.calificaciones == null) {
             throw new IllegalArgumentException("Se requieren las calificaciones del estudiante.");
@@ -158,13 +104,12 @@ public class PrediccionRendimientoService {
         resultado.programa = request.programa != null ? request.programa : "Inglés";
 
         List<CalificacionLibro> califs = new ArrayList<>(request.calificaciones);
-        // Ordenar por número de libro
+
         califs.sort(Comparator.comparingInt(c -> c.libro));
 
         int n = califs.size();
         resultado.librosEvaluados = n;
 
-        // ── Paso 1: Verificar n >= N_MIN (Tabla 5.2 del H3) ──────────────
         if (n < N_MIN) {
             resultado.datosInsuficientes = true;
             resultado.nivelRiesgo = "DATOS_INSUFICIENTES";
@@ -176,8 +121,6 @@ public class PrediccionRendimientoService {
 
         resultado.datosInsuficientes = false;
 
-        // ── Paso 2: Ajuste por mínimos cuadrados (Figura 5.2) ────────────
-        // Acumular sumatorias en una sola pasada
         double sumX = 0, sumY = 0, sumXX = 0, sumXY = 0;
 
         for (CalificacionLibro c : califs) {
@@ -187,18 +130,16 @@ public class PrediccionRendimientoService {
             sumXY += (double) c.libro * c.nota;
         }
 
-        // Determinante Δ = n*S_xx - S_x² (Figura 5.2)
         double delta = (n * sumXX) - (sumX * sumX);
 
         if (Math.abs(delta) < 1e-9) {
-            // Abscisas sin variación (Δ = 0) — caso degenerado
+
             resultado.datosInsuficientes = true;
             resultado.nivelRiesgo = "ERROR_CALCULO";
             resultado.mensajeAlerta = "Abscisas sin variación: todos los libros tienen el mismo número.";
             return resultado;
         }
 
-        // Coeficientes óptimos (Ecuaciones 4.7 y 4.8)
         double a = ((n * sumXY) - (sumX * sumY)) / delta;
         double b = (sumY - (a * sumX)) / n;
 
@@ -213,10 +154,8 @@ public class PrediccionRendimientoService {
             resultado.interceptoB >= 0 ? "+" : "-",
             Math.abs(resultado.interceptoB));
 
-        // Media de Y
         double mediaY = sumY / n;
 
-        // Tabla de ajuste y cálculo de SS_res y SS_tot (Ecuación 4.9)
         double ssRes = 0.0;
         double ssTot = 0.0;
         List<FilaAjuste> tabla = new ArrayList<>();
@@ -238,7 +177,6 @@ public class PrediccionRendimientoService {
         resultado.ssRes = redondear(ssRes, 4);
         resultado.ssTot = redondear(ssTot, 4);
 
-        // R² (Ecuación 4.9), caso especial: notas constantes → R² = 1
         if (Math.abs(ssTot) < 1e-9) {
             resultado.r2 = 1.0;
         } else {
@@ -247,7 +185,6 @@ public class PrediccionRendimientoService {
 
         resultado.tablaAjuste = tabla;
 
-        // ── Paso 3: Proyección al siguiente examen de nivel (Ecuación 4.10) ──
         int ultimoLibroEvaluado = califs.get(califs.size() - 1).libro;
         int xp;
 
@@ -259,26 +196,15 @@ public class PrediccionRendimientoService {
 
         resultado.libroExamenNivel = xp;
 
-        // ŷ_p = a * x_p + b, acotado a [0, 100] (Figura 5.3)
         double yp = a * xp + b;
         yp = Math.min(100.0, Math.max(0.0, yp));
         resultado.notaProyectada = redondear(yp, 2);
 
-        // ── Paso 4: Clasificación del riesgo R(x_p) (Ecuación 4.11, Figura 5.3) ──
         clasificarRiesgo(resultado, a, yp);
 
         return resultado;
     }
 
-    // =========================================================================
-    // 2. RECÁLCULO POR LOTES (Figura 5.4 del H3)
-    // =========================================================================
-
-    /**
-     * Recálculo programado de alertas al cierre de cada rotación docente (15 días).
-     * Recorre las inscripciones activas, aplica los flujos de las Figuras 5.2 y 5.3,
-     * y genera el reporte de estudiantes en riesgo MEDIO y ALTO para el Jefe Académico.
-     */
     public LoteResultado recalcularLote(LoteRequest request) {
         if (request == null || request.estudiantes == null) {
             throw new IllegalArgumentException("Se requiere la lista de estudiantes para el recálculo por lotes.");
@@ -319,15 +245,6 @@ public class PrediccionRendimientoService {
         return lote;
     }
 
-    // =========================================================================
-    // 3. CASO DE VALIDACIÓN (Tabla 5.3 y §5.2.1 del H3)
-    // =========================================================================
-
-    /**
-     * Genera el caso de validación con los datos hipotéticos del documento H3 (Tabla 5.3):
-     * Libros 1-6 con notas {78, 74, 75, 68, 66, 61}.
-     * Resultado esperado: a ≈ -3.314, b ≈ 81.933, R² ≈ 0.936, ŷ_12 ≈ 42.16 → Riesgo ALTO
-     */
     public PrediccionResultado casoValidacionH3() {
         PrediccionRequest request = new PrediccionRequest();
         request.idEstudiante = 0L;
@@ -346,32 +263,16 @@ public class PrediccionRendimientoService {
         return predecir(request);
     }
 
-    // =========================================================================
-    // MÉTODOS AUXILIARES PRIVADOS
-    // =========================================================================
-
-    /**
-     * Determina el siguiente examen de nivel no rendido aún.
-     * Si el estudiante ya pasó todos los exámenes, proyecta al libro 36.
-     */
     private int calcularSiguienteExamenNivel(int ultimoLibroEvaluado) {
         for (int xp : EXAMENES_NIVEL) {
             if (xp > ultimoLibroEvaluado) {
                 return xp;
             }
         }
-        // Si ya evaluó los 36 libros, proyectar al 36 de todos modos
+
         return 36;
     }
 
-    /**
-     * Clasificación del riesgo de deserción R(x_p) — Ecuación 4.11, Figura 5.3
-     *
-     * Las condiciones se evalúan en orden, de la más severa a la más leve:
-     *   ALTO:  ŷ_p < 51  OR  a < -3.0
-     *   MEDIO: 51 ≤ ŷ_p < 65  OR  -3.0 ≤ a < 0
-     *   BAJO:  ŷ_p ≥ 65  AND  a ≥ 0
-     */
     private void clasificarRiesgo(PrediccionResultado resultado, double a, double yp) {
         if (yp < UMBRAL_ALTO || a < PENDIENTE_ALTO) {
             resultado.nivelRiesgo = "ALTO";
@@ -412,7 +313,6 @@ public class PrediccionRendimientoService {
         }
     }
 
-    /** Redondea un valor a N decimales */
     private double redondear(double valor, int decimales) {
         double factor = Math.pow(10, decimales);
         return Math.round(valor * factor) / factor;
