@@ -12,6 +12,10 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
+        if (DB::table('gestion')->exists()) {
+            $this->call(PersonalAdministrativoSeeder::class);
+            return;
+        }
 
         DB::connection()->disableQueryLog();
 
@@ -780,5 +784,7 @@ class DatabaseSeeder extends Seeder
             'created_at'           => now(),
             'updated_at'           => now(),
         ]);
+
+        $this->call(PersonalAdministrativoSeeder::class);
     }
 }
