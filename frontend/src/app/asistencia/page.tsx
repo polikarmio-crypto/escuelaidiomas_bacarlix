@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   UserCheck,
   Calendar,
@@ -16,9 +16,14 @@ import {
   Shield,
   RefreshCw,
   Award,
-  Users
+  Users,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import { useAuthRole } from '@/context/AuthRoleContext';
+import { useAuthRole } from '@/context/SesionContext';
+import { useDynamicPagination } from '@/hooks/useDynamicPagination';
+import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
+import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 
 interface EstudianteAsistencia {
   id_inscripcion: number;
@@ -36,11 +41,15 @@ export default function AsistenciaPage() {
   const { rolActivo, esDocente, esJefeAcademico, esAdmin, rolConfig, usuario } = useAuthRole();
   const puedeRegistrar = esDocente || esJefeAcademico || esAdmin;
 
+  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 60, minItems: 4, maxItems: 25 });
+  const [page, setPage] = useState<number>(1);
+
   const [paralelos, setParalelos] = useState<any[]>([]);
   const [idParaleloSeleccionado, setIdParaleloSeleccionado] = useState<string>('');
   const [fechaSeleccionada, setFechaSeleccionada] = useState<string>(() => new Date().toISOString().split('T')[0]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
   const [infoParalelo, setInfoParalelo] = useState<any | null>(null);
   const [estudiantes, setEstudiantes] = useState<EstudianteAsistencia[]>([]);
@@ -56,70 +65,107 @@ export default function AsistenciaPage() {
     setTimeout(() => setAlerta(null), 5000);
   };
 
-  const cargarParalelos = async () => {
+  const cargarParalelos = async (signal?: AbortSignal) => {
     try {
       const idDoc = usuario.id_docente || (esDocente ? 1 : null);
       const url = esDocente && idDoc
         ? `/api/v1/paralelos?id_docente=${idDoc}&email_docente=${encodeURIComponent(usuario.email || '')}`
         : '/api/v1/paralelos';
 
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
+      const applyParalelos = (data: any) => {
         let lista = Array.isArray(data) ? data : (data.data || []);
         if (esDocente) {
-          if (idDoc) {
-            lista = lista.filter((p: any) => Number(p.id_docente_actual) === Number(idDoc));
-          } else {
-            lista = [];
-          }
+          lista = idDoc ? lista.filter((p: any) => Number(p.id_docente_actual) === Number(idDoc)) : [];
         }
         setParalelos(lista);
         if (lista.length > 0) {
-          setIdParaleloSeleccionado(lista[0].id_paralelo.toString());
+          setIdParaleloSeleccionado((prev) => prev && lista.some((p: any) => p.id_paralelo.toString() === prev) ? prev : lista[0].id_paralelo.toString());
         } else {
           setIdParaleloSeleccionado('');
+          setLoading(false);
         }
-      }
-    } catch (e) {
-      mostrarMensaje('error', 'Error al cargar paralelos.');
-    }
-  };
+      };
 
-  const cargarAsistencia = async () => {
-    if (!idParaleloSeleccionado) return;
-    setLoading(true);
-    try {
-      const idDoc = esDocente ? (usuario.id_docente || 1) : '';
-      const url = idDoc
-        ? `/api/v1/asistencia?id_paralelo=${idParaleloSeleccionado}&fecha=${fechaSeleccionada}&id_docente=${idDoc}`
-        : `/api/v1/asistencia?id_paralelo=${idParaleloSeleccionado}&fecha=${fechaSeleccionada}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        setInfoParalelo(data.paralelo);
-        setEstudiantes(data.estudiantes || []);
-        setResumen(data.resumen || null);
-      } else {
-        const err = await res.json();
-        mostrarMensaje('error', err.error || 'No se pudo cargar la lista de asistencia.');
-      }
-    } catch (e) {
-      mostrarMensaje('error', 'Fallo de conexión al cargar asistencia.');
-    } finally {
+      const data = await swrFetchJson<any>(url, { signal, onCacheHit: applyParalelos });
+      if (signal?.aborted) return;
+      applyParalelos(data);
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+      mostrarMensaje('error', 'Error al cargar paralelos.');
       setLoading(false);
     }
   };
 
+  const cargarAsistencia = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!idParaleloSeleccionado) return;
+    const idDoc = esDocente ? (usuario.id_docente || 1) : '';
+    const url = idDoc
+      ? `/api/v1/asistencia?id_paralelo=${idParaleloSeleccionado}&fecha=${fechaSeleccionada}&id_docente=${idDoc}`
+      : `/api/v1/asistencia?id_paralelo=${idParaleloSeleccionado}&fecha=${fechaSeleccionada}`;
+
+    let signal = externalSignal;
+    if (!signal) {
+      if (activeAbortRef.current) activeAbortRef.current.abort();
+      const ctrl = new AbortController();
+      activeAbortRef.current = ctrl;
+      signal = ctrl.signal;
+    }
+
+    const cached = !bypassCache ? getCachedData<any>(url) : null;
+    if (cached) {
+      setInfoParalelo(cached.data.paralelo);
+      setEstudiantes(cached.data.estudiantes || []);
+      setResumen(cached.data.resumen || null);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const data = await swrFetchJson<any>(url, { signal, bypassCache });
+      if (signal.aborted) return;
+      setInfoParalelo(data.paralelo);
+      setEstudiantes(data.estudiantes || []);
+      setResumen(data.resumen || null);
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+      mostrarMensaje('error', e?.message || 'Fallo de conexión al cargar asistencia.');
+    } finally {
+      if (!signal.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
-    cargarParalelos();
+    const ctrl = new AbortController();
+    cargarParalelos(ctrl.signal);
+    return () => ctrl.abort();
   }, [esDocente, usuario.id_docente, usuario.email, rolActivo]);
 
   useEffect(() => {
-    if (idParaleloSeleccionado) {
-      cargarAsistencia();
-    }
+    if (!idParaleloSeleccionado) return;
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    cargarAsistencia(false, ctrl.signal);
+    return () => ctrl.abort();
   }, [idParaleloSeleccionado, fechaSeleccionada]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [idParaleloSeleccionado, fechaSeleccionada]);
+
+  const totalPages = Math.max(1, Math.ceil(estudiantes.length / pageSize));
+  const estudiantesPaginados = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return estudiantes.slice(start, start + pageSize);
+  }, [estudiantes, page, pageSize]);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   const cambiarEstadoAlumno = (idInscripcion: number, nuevoEstado: 'Presente' | 'Falta' | 'Atraso' | 'Licencia') => {
     setEstudiantes((prev) =>
@@ -156,7 +202,8 @@ export default function AsistenciaPage() {
       const data = await res.json();
       if (res.ok) {
         mostrarMensaje('ok', data.message || 'Parte de asistencia registrado correctamente.');
-        cargarAsistencia();
+        invalidateCache('/api/v1/asistencia');
+        cargarAsistencia(true);
       } else {
         throw new Error(data.error || 'No se pudo guardar la asistencia.');
       }
@@ -210,8 +257,8 @@ export default function AsistenciaPage() {
   const porcentajeAsistencia = estudiantes.length > 0 ? Math.round((conteoLocal.presentes / estudiantes.length) * 100) : 0;
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden">
-      {/* FRANJA SUPERIOR COMPACTA (44px): Breadcrumb + Filtros Inline + Acciones */}
+    <div className="min-h-0 lg:h-full flex flex-col lg:overflow-hidden">
+
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
@@ -221,7 +268,6 @@ export default function AsistenciaPage() {
 
           <div className="h-4 w-[1px] bg-[var(--border-fine)] shrink-0" />
 
-          {/* Selector de Paralelo inline */}
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden sm:inline">Curso:</span>
             <select
@@ -241,7 +287,6 @@ export default function AsistenciaPage() {
             </select>
           </div>
 
-          {/* Fecha inline */}
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden md:inline">Fecha:</span>
             <input
@@ -287,7 +332,7 @@ export default function AsistenciaPage() {
           </button>
 
           <button
-            onClick={cargarAsistencia}
+            onClick={() => cargarAsistencia(true)}
             disabled={loading}
             className="btn btn-secondary"
             style={{ padding: '0.2rem 0.45rem', fontSize: '0.72rem', height: '28px' }}
@@ -311,141 +356,173 @@ export default function AsistenciaPage() {
         </div>
       )}
 
-      {/* ÁREA DE TRABAJO DIVIDIDA (SPLIT-WORKSPACE) */}
       <div className="split-workspace">
-        {/* PANEL PRINCIPAL: TABLA DE ASISTENCIA */}
-        <div className="workspace-main-panel">
-          <div className="workspace-table-container">
-            <table className="compact-table">
+
+        <div ref={containerRef} className="workspace-main-panel flex flex-col justify-between">
+          <div className="workspace-table-container flex-1 overflow-x-auto lg:overflow-y-hidden flex flex-col justify-between">
+            <table className="compact-table min-w-[680px]">
               <thead>
                 <tr>
-                  <th style={{ width: '32px' }}>#</th>
+                  <th style={{ width: '36px' }}>#</th>
                   <th>Cédula (CI)</th>
-                  <th>Estudiante</th>
+                  <th className="min-w-[160px]">Estudiante</th>
                   <th>Condición</th>
-                  <th className="text-center" style={{ width: '220px' }}>Estado Asistencia</th>
+                  <th className="text-center min-w-[230px]">Estado Asistencia</th>
                   <th>Observación</th>
                 </tr>
               </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-[var(--text-dim)]">
-                      <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1 text-[var(--military-gold-primary)]" />
-                      Cargando nómina de estudiantes...
-                    </td>
-                  </tr>
+              <tbody className={`overflow-hidden ${!loading ? 'animate-panel-fade' : ''}`}>
+                {loading && estudiantes.length === 0 ? (
+                  <TableSkeletonRows rows={pageSize} columns={6} rowHeight={60} />
                 ) : estudiantes.length === 0 ? (
-                  <tr>
+                  <tr data-empty-row="true">
                     <td colSpan={6} className="p-8 text-center text-[var(--text-dim)]">
                       No se encontraron inscripciones activas para este paralelo.
                     </td>
                   </tr>
                 ) : (
-                  estudiantes.map((est, index) => (
-                    <tr key={est.id_inscripcion} className="hover:bg-[var(--military-green-subtle)] transition">
-                      <td className="font-mono text-[var(--text-dim)] text-xs">{index + 1}</td>
-                      <td className="font-mono text-[var(--text-muted)] font-semibold text-xs whitespace-nowrap">{est.ci}</td>
-                      <td>
-                        <div className="font-bold text-[var(--text-main)] truncate max-w-[200px]">{est.nombre_completo}</div>
-                        {est.grado_militar ? (
-                          <div className="text-[10px] text-[var(--military-gold-primary)] font-bold font-mono flex items-center gap-1">
-                            <Shield className="w-2.5 h-2.5" /> {est.grado_militar}
+                  estudiantesPaginados.map((est, index) => {
+                    const globalIdx = (page - 1) * pageSize + index + 1;
+                    return (
+                      <tr key={est.id_inscripcion} className="hover:bg-[var(--military-green-subtle)] transition min-h-[60px] h-[60px]">
+                        <td className="font-mono text-[var(--text-dim)] text-xs">{globalIdx}</td>
+                        <td className="font-mono text-[var(--text-muted)] font-semibold text-xs whitespace-nowrap">{est.ci}</td>
+                        <td>
+                          <div className="font-bold text-[var(--text-main)] truncate max-w-[200px] leading-tight">{est.nombre_completo}</div>
+                          {est.grado_militar ? (
+                            <div className="text-[10px] text-[var(--military-gold-primary)] font-bold font-mono flex items-center gap-1 truncate max-w-[200px] leading-tight mt-0.5">
+                              <Shield className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{est.grado_militar}</span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-[var(--text-dim)] font-mono block leading-tight mt-0.5">CIVIL</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span className={`badge ${est.tipo === 'Militar' ? 'badge-gold' : 'badge-civil'}`}>
+                            {est.tipo}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              title="Presente"
+                              aria-label={`Marcar Presente a ${est.nombre_completo}`}
+                              onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Presente')}
+                              className={`min-w-[44px] h-10 px-3 text-sm font-bold rounded-md inline-flex items-center justify-center gap-2 transition border-2 cursor-pointer ${
+                                est.estado_asistencia === 'Presente'
+                                  ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                                  : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-emerald-500/60 hover:text-emerald-500'
+                              }`}
+                            >
+                              P
+                            </button>
+                            <button
+                              type="button"
+                              title="Falta"
+                              aria-label={`Marcar Falta a ${est.nombre_completo}`}
+                              onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Falta')}
+                              className={`min-w-[44px] h-10 px-3 text-sm font-bold rounded-md inline-flex items-center justify-center gap-2 transition border-2 cursor-pointer ${
+                                est.estado_asistencia === 'Falta'
+                                  ? 'bg-red-600 text-white border-red-500 shadow-sm'
+                                  : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-red-500/60 hover:text-red-500'
+                              }`}
+                            >
+                              F
+                            </button>
+                            <button
+                              type="button"
+                              title="Atraso"
+                              aria-label={`Marcar Atraso a ${est.nombre_completo}`}
+                              onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Atraso')}
+                              className={`min-w-[44px] h-10 px-3 text-sm font-bold rounded-md inline-flex items-center justify-center gap-2 transition border-2 cursor-pointer ${
+                                est.estado_asistencia === 'Atraso'
+                                  ? 'bg-[#F59E0B] text-zinc-950 border-amber-400 shadow-sm'
+                                  : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-amber-500/60 hover:text-amber-500'
+                              }`}
+                            >
+                              A
+                            </button>
+                            <button
+                              type="button"
+                              title="Licencia"
+                              aria-label={`Marcar Licencia a ${est.nombre_completo}`}
+                              onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Licencia')}
+                              className={`min-w-[44px] h-10 px-3 text-sm font-bold rounded-md inline-flex items-center justify-center gap-2 transition border-2 cursor-pointer ${
+                                est.estado_asistencia === 'Licencia'
+                                  ? 'bg-sky-600 text-white border-sky-500 shadow-sm'
+                                  : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-sky-500/60 hover:text-sky-500'
+                              }`}
+                            >
+                              L
+                            </button>
                           </div>
-                        ) : (
-                          <span className="text-[10px] text-[var(--text-dim)] font-mono">CIVIL</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <span className={`badge ${est.tipo === 'Militar' ? 'badge-gold' : 'badge-civil'}`}>
-                          {est.tipo}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Presente')}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
-                              est.estado_asistencia === 'Presente'
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-emerald-500'
-                            }`}
-                          >
-                            P
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Falta')}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
-                              est.estado_asistencia === 'Falta'
-                                ? 'bg-red-600 text-white border-red-600'
-                                : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-red-500'
-                            }`}
-                          >
-                            F
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Atraso')}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
-                              est.estado_asistencia === 'Atraso'
-                                ? 'bg-amber-600 text-white border-amber-600'
-                                : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-amber-500'
-                            }`}
-                          >
-                            A
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => cambiarEstadoAlumno(est.id_inscripcion, 'Licencia')}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
-                              est.estado_asistencia === 'Licencia'
-                                ? 'bg-sky-600 text-white border-sky-600'
-                                : 'bg-[var(--bg-surface-elevated)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-sky-500'
-                            }`}
-                          >
-                            L
-                          </button>
-                        </div>
-                      </td>
-                      <td>
-                        <input
-                          type="text"
-                          value={est.observacion}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setEstudiantes((prev) =>
-                              prev.map((item) => (item.id_inscripcion === est.id_inscripcion ? { ...item, observacion: val } : item))
-                            );
-                          }}
-                          placeholder="Observación..."
-                          className="w-full bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded px-2 py-0.5 text-xs text-[var(--text-main)] outline-none"
-                        />
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="py-2.5">
+                          <input
+                            type="text"
+                            value={est.observacion}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEstudiantes((prev) =>
+                                prev.map((item) => (item.id_inscripcion === est.id_inscripcion ? { ...item, observacion: val } : item))
+                              );
+                            }}
+                            placeholder="Observación..."
+                            className="w-full bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded px-2 py-0.5 text-xs text-[var(--text-main)] outline-none"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
 
-          {/* DOCKED BOTTOM BAR */}
-          <div className="tactical-pagination">
-            <div className="flex items-center gap-2">
+          <div className="tactical-pagination flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-mono">
               <span className="font-bold text-[var(--military-gold-primary)]">NÓMINA:</span>
-              <span>{estudiantes.length} ESTUDIANTES</span>
+              <span className="text-[var(--text-main)] font-semibold">
+                Mostrando {estudiantes.length === 0 ? 0 : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, estudiantes.length)}`} de {estudiantes.length} estudiantes
+              </span>
+              <span className="text-[var(--text-dim)]">|</span>
+              <span className="text-[var(--text-muted)]">Pág. {page} de {totalPages}</span>
             </div>
-            <div className="font-mono text-[11px]">
-              <span>FECHA: <strong className="text-[var(--text-main)]">{fechaSeleccionada}</strong></span>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="btn btn-secondary px-2.5 py-1 text-xs font-mono font-bold flex items-center gap-1 disabled:opacity-30 disabled:pointer-events-none"
+                title="Página Anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Anterior</span>
+              </button>
+
+              <span className="px-2.5 py-0.5 bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[11px] font-mono font-bold text-[var(--military-gold-primary)] tabular-nums">
+                {page} / {totalPages}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages}
+                className="btn btn-secondary px-2.5 py-1 text-xs font-mono font-bold flex items-center gap-1 disabled:opacity-30 disabled:pointer-events-none"
+                title="Siguiente Página"
+              >
+                <span className="hidden sm:inline">Siguiente</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         </div>
 
-        {/* PANEL LATERAL DERECHO: MÉTRICAS EN TIEMPO REAL & DATOS DEL CURSO */}
         <div className="workspace-side-panel">
           <div className="flex flex-col h-full gap-2.5">
-            {/* Cabecera del Curso */}
+
             {infoParalelo && (
               <div className="bg-[var(--bg-surface-elevated)] p-2.5 rounded border border-[var(--border-fine)] space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
@@ -460,7 +537,6 @@ export default function AsistenciaPage() {
               </div>
             )}
 
-            {/* Gauge de Asistencia del día */}
             <div className="p-3 rounded border border-[var(--border-accent)] bg-[var(--military-gold-subtle)] text-center">
               <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Asistencia General del Día</div>
               <div className="text-3xl font-mono font-black text-[var(--text-main)] my-1">
@@ -474,7 +550,6 @@ export default function AsistenciaPage() {
               </div>
             </div>
 
-            {/* Tarjetas de Conteo */}
             <div className="grid grid-cols-2 gap-1.5">
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
                 <div>
@@ -497,7 +572,7 @@ export default function AsistenciaPage() {
                   <div className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400">Atrasos</div>
                   <div className="text-lg font-mono font-bold text-[var(--text-main)]">{conteoLocal.atrasos}</div>
                 </div>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">A</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400">A</span>
               </div>
 
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
@@ -509,7 +584,6 @@ export default function AsistenciaPage() {
               </div>
             </div>
 
-            {/* Acciones principales */}
             <div className="flex flex-col gap-1.5 mt-auto pt-2 border-t border-[var(--border-subtle)]">
               <button
                 onClick={handleGuardarAsistencia}
@@ -536,9 +610,9 @@ export default function AsistenciaPage() {
       </div>
 
       {modalPdf && reportePdf && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div className="printable-report-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="bg-white text-neutral-900 rounded-xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-neutral-200">
-            <div className="sticky top-0 bg-neutral-100 px-6 py-4 border-b border-neutral-300 flex items-center justify-between z-10">
+            <div className="no-print sticky top-0 bg-neutral-100 px-6 py-4 border-b border-neutral-300 flex items-center justify-between z-10">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-emerald-700" />
                 <h3 className="text-base font-bold text-neutral-900">
@@ -609,7 +683,7 @@ export default function AsistenciaPage() {
                       <th className="p-2 border border-neutral-300 text-center">Clases</th>
                       <th className="p-2 border border-neutral-300 text-center text-emerald-800">P</th>
                       <th className="p-2 border border-neutral-300 text-center text-red-800">F</th>
-                      <th className="p-2 border border-neutral-300 text-center text-amber-800">A</th>
+                      <th className="p-2 border border-neutral-300 text-center text-amber-800 dark:text-amber-200">A</th>
                       <th className="p-2 border border-neutral-300 text-center text-sky-800">L</th>
                       <th className="p-2 border border-neutral-300 text-center">% Asist.</th>
                       <th className="p-2 border border-neutral-300 text-center">Estado</th>
@@ -622,12 +696,12 @@ export default function AsistenciaPage() {
                         <td className="p-2 border border-neutral-300 font-mono">{alu.codigo}</td>
                         <td className="p-2 border border-neutral-300 font-medium">
                           {alu.estudiante}
-                          {alu.grado && <span className="block text-[10px] text-amber-700 font-semibold">{alu.grado}</span>}
+                          {alu.grado && <span className="block text-[10px] text-amber-700 dark:text-amber-300 font-semibold">{alu.grado}</span>}
                         </td>
                         <td className="p-2 border border-neutral-300 text-center">{alu.total_clases}</td>
                         <td className="p-2 border border-neutral-300 text-center font-bold text-emerald-700">{alu.presentes}</td>
                         <td className="p-2 border border-neutral-300 text-center font-bold text-red-700">{alu.faltas}</td>
-                        <td className="p-2 border border-neutral-300 text-center font-bold text-amber-700">{alu.atrasos}</td>
+                        <td className="p-2 border border-neutral-300 text-center font-bold text-amber-700 dark:text-amber-300">{alu.atrasos}</td>
                         <td className="p-2 border border-neutral-300 text-center font-bold text-sky-700">{alu.licencias}</td>
                         <td className="p-2 border border-neutral-300 text-center font-bold">{alu.porcentaje_asistencia}%</td>
                         <td className="p-2 border border-neutral-300 text-center">
@@ -636,7 +710,7 @@ export default function AsistenciaPage() {
                               alu.estado_asistencia_general === 'REGULAR'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : alu.estado_asistencia_general === 'OBSERVADO'
-                                ? 'bg-amber-100 text-amber-800'
+                                ? 'bg-amber-100 text-amber-800 dark:text-amber-200'
                                 : 'bg-red-100 text-red-800'
                             }`}
                           >
@@ -682,4 +756,3 @@ export default function AsistenciaPage() {
     </div>
   );
 }
-
