@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { SessionProvider } from 'next-auth/react';
-import { AuthRoleProvider } from '@/context/AuthRoleContext';
+import { AuthRoleProvider } from '@/context/SesionContext';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
