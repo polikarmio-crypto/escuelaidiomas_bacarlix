@@ -43,7 +43,7 @@ public class AnalyticsResourceMockitoTest {
     @Test
     @DisplayName("Mockito: Simulación exitosa de predicción de rendimiento individual")
     public void testPredecirRendimientoConMock() {
-        // 1. Arrange (Configuración del comportamiento simulado)
+
         PrediccionResultado mockRes = new PrediccionResultado();
         mockRes.idEstudiante = 101L;
         mockRes.nombreEstudiante = "Subteniente Mendoza";
@@ -55,7 +55,6 @@ public class AnalyticsResourceMockitoTest {
 
         when(prediccionServiceMock.predecir(any(PrediccionRequest.class))).thenReturn(mockRes);
 
-        // 2. Act (Ejecución del endpoint en AnalyticsResource)
         PrediccionRequest request = new PrediccionRequest();
         request.idEstudiante = 101L;
         request.nombreEstudiante = "Subteniente Mendoza";
@@ -66,14 +65,12 @@ public class AnalyticsResourceMockitoTest {
 
         Response response = analyticsResource.predecirRendimiento(request);
 
-        // 3. Assert & Verify (Aserciones y Verificación de interacción con Mockito)
         assertEquals(200, response.getStatus());
         assertNotNull(response.getEntity());
         PrediccionResultado entity = (PrediccionResultado) response.getEntity();
         assertEquals("ALTO", entity.nivelRiesgo);
         assertEquals(42.16, entity.notaProyectada, 0.01);
 
-        // Verificamos que el mock fue invocado exactamente 1 vez
         verify(prediccionServiceMock, times(1)).predecir(any(PrediccionRequest.class));
     }
 
@@ -81,13 +78,12 @@ public class AnalyticsResourceMockitoTest {
     @DisplayName("Mockito: Validación de entrada - si la lista está vacía retorna 400 y NUNCA llama al servicio")
     public void testPredecirRendimientoValidacionVacia() {
         PrediccionRequest requestInvalido = new PrediccionRequest();
-        requestInvalido.calificaciones = List.of(); // Vacío
+        requestInvalido.calificaciones = List.of();
 
         Response response = analyticsResource.predecirRendimiento(requestInvalido);
 
         assertEquals(400, response.getStatus());
-        // Verificamos con Mockito que gracias a la validación previa, el servicio NUNCA
-        // fue llamado
+
         verify(prediccionServiceMock, never()).predecir(any());
     }
 
