@@ -15,7 +15,7 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { useAuthRole, RolUsuario, ROLES_CONFIG } from '@/context/AuthRoleContext';
+import { useAuthRole, RolUsuario, ROLES_CONFIG } from '@/context/SesionContext';
 
 const EMAIL_PREFIX_TO_ROLE: Record<string, RolUsuario> = {
   admin: 'ADMIN',
@@ -50,9 +50,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
 
   useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get('error');
+      if (authError) {
+        setError('Acceso restringido: Debe ingresar con su cuenta institucional (@idiomas.ejercito.mil.bo) activa.');
+      }
+    } catch (e) {}
+
     try {
       const saved = localStorage.getItem('eie_theme');
       if (saved === 'light' || saved === 'dark') {
@@ -64,11 +72,26 @@ export default function LoginPage() {
           document.documentElement.classList.remove('dark');
         }
       } else {
-        setTheme('light');
-        document.documentElement.setAttribute('data-theme', 'light');
-        document.documentElement.classList.remove('dark');
+        setTheme('dark');
+        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.classList.add('dark');
       }
     } catch (e) {}
+
+    const handleSync = () => {
+      try {
+        const current = localStorage.getItem('eie_theme');
+        if (current === 'light' || current === 'dark') {
+          setTheme(current);
+        }
+      } catch (e) {}
+    };
+    window.addEventListener('eie_theme_change', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('eie_theme_change', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
   }, []);
 
   const alternarTema = () => {
@@ -82,6 +105,7 @@ export default function LoginPage() {
       } else {
         document.documentElement.classList.remove('dark');
       }
+      window.dispatchEvent(new CustomEvent('eie_theme_change', { detail: nuevoTema }));
     } catch (e) {}
   };
 
@@ -108,7 +132,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      // 1. Intentar autenticar contra el backend Laravel
+
       try {
         const resAuth = await fetch('/api/v1/auth/login', {
           method: 'POST',
@@ -129,6 +153,7 @@ export default function LoginPage() {
             rol: rolDetectado,
             id_estudiante: u.id_estudiante ?? (rolDetectado === 'ESTUDIANTE' ? 11 : null),
             id_docente: u.id_docente ?? (rolDetectado === 'DOCENTE' ? 1 : null),
+            token: authData.token,
           });
 
           setPassword('');
@@ -141,10 +166,9 @@ export default function LoginPage() {
           return;
         }
       } catch (backendErr) {
-        // En caso de fallo de red, se procede con fallback client-side seguro
+
       }
 
-      // 2. Fallback client-side si el backend no respondió
       const rol = detectarRol(emailTrim);
       let nombreFinal = '';
       let ciFinal = '';
@@ -210,38 +234,34 @@ export default function LoginPage() {
 
   return (
     <div
-      className="login-screen-wrapper"
+      className="login-screen-wrapper px-3 py-5 sm:p-5 overflow-x-hidden"
       style={{
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '1.25rem',
         background: isLight ? '#F6F7F5' : '#0E1612',
         transition: 'background 0.3s ease',
       }}
     >
       <div
-        className="login-card animate-solemn-fade"
+        className="login-card animate-solemn-fade p-4 sm:p-7"
         style={{
           maxWidth: '480px',
           width: '100%',
           background: isLight ? '#ECEEEB' : '#152019',
           border: isLight ? '1px solid #D5D9D4' : '1px solid #2A3D31',
           borderRadius: '3px',
-          padding: '1.75rem 2rem',
           boxShadow: isLight
             ? '0 1px 3px rgba(24, 28, 25, 0.06)'
             : '0 4px 12px rgba(0,0,0,0.4)',
           transition: 'all 0.3s ease',
         }}
       >
-        {/* Barra superior de controles: Volver, Modo Claro/Oscuro e Inicio */}
+
         <div
+          className="flex flex-wrap justify-between items-center gap-2"
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
             marginBottom: '1.25rem',
             paddingBottom: '0.75rem',
             borderBottom: isLight ? '1px solid #D5D9D4' : '1px solid #2A3D31',
@@ -269,7 +289,7 @@ export default function LoginPage() {
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            {/* Botón de alternancia de Modo Claro / Modo Oscuro */}
+
             <button
               type="button"
               onClick={alternarTema}
@@ -311,7 +331,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Cabecera institucional del Login con contraste asegurado */}
         <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
           <img
             src="/images/logos/logo-eie.png"
@@ -353,7 +372,6 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {/* Formulario de Login */}
         <form
           onSubmit={handleSubmit}
           autoComplete="off"
