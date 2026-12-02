@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Layers,
   Plus,
@@ -20,17 +20,23 @@ import {
   UserCheck,
   UserPlus,
   Trash2,
+  Printer,
 } from 'lucide-react';
-import { useAuthRole } from '@/context/AuthRoleContext';
-
-const PER_PAGE = 7;
+import { useAuthRole } from '@/context/SesionContext';
+import { useDynamicPagination } from '@/hooks/useDynamicPagination';
+import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
+import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
+import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
+import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 
 export default function ParalelosPage() {
   const { rolActivo, esJefeAcademico, esDocente, esAdmin, usuario } = useAuthRole();
   const puedeCrear = esJefeAcademico || esAdmin;
   const puedeAsignar = esJefeAcademico || esAdmin;
 
-  const [loading, setLoading] = useState(false);
+  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 56, minItems: 4, maxItems: 25 });
+
+  const [loading, setLoading] = useState(true);
   const [paralelos, setParalelos] = useState<any[]>([]);
   const [docentes, setDocentes] = useState<any[]>([]);
   const [estudiantes, setEstudiantes] = useState<any[]>([]);
@@ -39,6 +45,7 @@ export default function ParalelosPage() {
   const [modalidades, setModalidades] = useState<any[]>([]);
   const [gestiones, setGestiones] = useState<any[]>([]);
   const [niveles, setNiveles] = useState<any[]>([]);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
   const [busqueda, setBusqueda] = useState('');
   const [page, setPage] = useState(1);
@@ -52,6 +59,7 @@ export default function ParalelosPage() {
   const [idDocenteSeleccionado, setIdDocenteSeleccionado] = useState('');
   const [idEstudianteSeleccionado, setIdEstudianteSeleccionado] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [modalReporte, setModalReporte] = useState(false);
 
   const [formParalelo, setFormParalelo] = useState({
     codigo_paralelo: '',
@@ -72,45 +80,62 @@ export default function ParalelosPage() {
     setTimeout(() => setAlerta(null), 5000);
   };
 
-  const cargarDatos = async () => {
-    setLoading(true);
+  const cargarDatos = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    let signal = externalSignal;
+    if (!signal) {
+      if (activeAbortRef.current) activeAbortRef.current.abort();
+      const ctrl = new AbortController();
+      activeAbortRef.current = ctrl;
+      signal = ctrl.signal;
+    }
+
+    const idDocenteParam = usuario.id_docente || (esDocente ? 1 : null);
+    const urlParalelos = esDocente && idDocenteParam
+      ? `/api/v1/paralelos?id_docente=${idDocenteParam}&email_docente=${encodeURIComponent(usuario.email || '')}`
+      : '/api/v1/paralelos';
+
+    const applyParalelos = (rawList: any) => {
+      let lista = Array.isArray(rawList) ? rawList : (rawList?.data || []);
+      if (esDocente) {
+        const docId = usuario.id_docente || 1;
+        lista = lista.filter((p: any) => Number(p.id_docente_actual) === Number(docId));
+      }
+      setParalelos(lista);
+    };
+
+    const cachedPar = !bypassCache ? getCachedData<any[]>(urlParalelos) : null;
+    if (cachedPar) {
+      applyParalelos(cachedPar.data);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const idDocenteParam = usuario.id_docente || (esDocente ? 1 : null);
-      const urlParalelos = esDocente && idDocenteParam
-        ? `/api/v1/paralelos?id_docente=${idDocenteParam}&email_docente=${encodeURIComponent(usuario.email || '')}`
-        : '/api/v1/paralelos';
       const [resPar, resDoc, resEst, resCat, resProg] = await Promise.all([
-        fetch(urlParalelos),
-        fetch('/api/v1/docentes'),
-        fetch('/api/v1/estudiantes?per_page=500'),
-        fetch('/api/v1/catalogos'),
-        fetch('/api/v1/estructura/programas'),
+        swrFetchJson<any[]>(urlParalelos, { signal, bypassCache, onCacheHit: applyParalelos }),
+        swrFetchJson<any[]>('/api/v1/docentes', { signal, bypassCache, onCacheHit: (d) => setDocentes(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>('/api/v1/estudiantes?per_page=500', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>('/api/v1/catalogos', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any[]>('/api/v1/estructura/programas', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
       ]);
 
-      if (resPar.ok) {
-        let lista = await resPar.json() || [];
-        if (esDocente) {
-          const docId = usuario.id_docente || 1;
-          lista = lista.filter((p: any) => Number(p.id_docente_actual) === Number(docId));
-        }
-        setParalelos(lista);
+      if (signal.aborted) return;
+
+      applyParalelos(resPar);
+      if (resDoc) setDocentes(resDoc || []);
+      if (resEst) {
+        setEstudiantes(Array.isArray(resEst) ? resEst : (resEst.data || []));
       }
-      if (resDoc.ok) setDocentes(await resDoc.json() || []);
-      if (resEst.ok) {
-        const estData = await resEst.json();
-        setEstudiantes(Array.isArray(estData) ? estData : (estData.data || []));
+      if (resCat) {
+        setAulas(resCat.aulas || []);
+        setHorarios(resCat.horarios || []);
+        setModalidades(resCat.modalidades || []);
+        setGestiones(resCat.gestiones || []);
       }
-      if (resCat.ok) {
-        const cat = await resCat.json();
-        setAulas(cat.aulas || []);
-        setHorarios(cat.horarios || []);
-        setModalidades(cat.modalidades || []);
-        setGestiones(cat.gestiones || []);
-      }
-      if (resProg.ok) {
-        const prog = await resProg.json();
+      if (resProg) {
         const todosNiveles: any[] = [];
-        prog.forEach((pr: any) => {
+        resProg.forEach((pr: any) => {
           (pr.niveles || []).forEach((n: any) => {
             todosNiveles.push({
               ...n,
@@ -124,15 +149,21 @@ export default function ParalelosPage() {
           setFormParalelo((f) => ({ ...f, id_nivel: todosNiveles[0].id_nivel }));
         }
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    cargarDatos();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    cargarDatos(false, ctrl.signal);
+    return () => ctrl.abort();
   }, [esDocente, usuario.id_docente, usuario.email, rolActivo]);
 
   const handleAperturarParalelo = async (e: React.FormEvent) => {
@@ -170,7 +201,9 @@ export default function ParalelosPage() {
 
       mostrarMensaje('ok', data.message || 'Paralelo aperturado exitosamente.');
       setModalApertura(false);
-      cargarDatos();
+      invalidateCache('/api/v1/paralelos');
+      invalidateCache('/api/v1/docentes');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -186,7 +219,8 @@ export default function ParalelosPage() {
       if (!res.ok) throw new Error(data.error || 'Error al actualizar estado del paralelo.');
       mostrarMensaje('ok', data.message || 'Estado del paralelo actualizado.');
       setModalBajaParalelo(null);
-      cargarDatos();
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -202,7 +236,8 @@ export default function ParalelosPage() {
       if (!res.ok) throw new Error(data.error || 'Error al eliminar paralelo.');
       mostrarMensaje('ok', data.message || 'Paralelo eliminado definitivamente.');
       setModalEliminarParalelo(null);
-      cargarDatos();
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -222,7 +257,9 @@ export default function ParalelosPage() {
       mostrarMensaje('ok', `Docente asignado a ${modalDocente.paralelo.codigo_paralelo}.`);
       setModalDocente(null);
       setIdDocenteSeleccionado('');
-      cargarDatos();
+      invalidateCache('/api/v1/paralelos');
+      invalidateCache('/api/v1/docentes');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     } finally {
@@ -247,7 +284,10 @@ export default function ParalelosPage() {
       mostrarMensaje('ok', `Estudiante inscrito en ${modalEstudiante.paralelo.codigo_paralelo}.`);
       setModalEstudiante(null);
       setIdEstudianteSeleccionado('');
-      cargarDatos();
+      invalidateCache('/api/v1/paralelos');
+      invalidateCache('/api/v1/estudiantes');
+      invalidateCache('/api/v1/inscripciones');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     } finally {
@@ -299,11 +339,10 @@ export default function ParalelosPage() {
     ).toLowerCase().trim();
 
     return estudiantes.filter((est: any) => {
-      // 1. Excluir estudiantes ya asignados o inscritos a este paralelo
+
       if (est.id_paralelo_actual === idPar || est.paralelo === codPar) return false;
       if (Array.isArray(est.inscripciones_ids) && est.inscripciones_ids.includes(idPar)) return false;
 
-      // 2. Solo estudiantes inscritos o correspondientes al idioma del paralelo
       const idiomaEst = (est.idiomaActual || '').toLowerCase().trim();
       const idiomasInscritos = Array.isArray(est.idiomas_inscritos)
         ? est.idiomas_inscritos.map((i: string) => i.toLowerCase().trim())
@@ -332,7 +371,7 @@ export default function ParalelosPage() {
       const nivelStr = typeof p.nivel === 'string' ? p.nivel : (p.nivel?.nombre_nivel || '');
 
       if (esDocente) {
-        // Aislamiento estricto: El docente solo debe ver SUS paralelos asignados
+
         const idDoc = usuario.id_docente || 1;
         const coincideId = p.id_docente_actual === idDoc;
         const docenteNombreRef = (usuario.nombre || 'Fernando Ríos').toLowerCase();
@@ -364,11 +403,17 @@ export default function ParalelosPage() {
     });
   }, [paralelos, esDocente, usuario.nombre, busqueda]);
 
-  const totalPages = Math.max(1, Math.ceil(paralelosVisibles.length / PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(paralelosVisibles.length / pageSize));
   const paralelosPaginados = useMemo(() => {
-    const start = (page - 1) * PER_PAGE;
-    return paralelosVisibles.slice(start, start + PER_PAGE);
-  }, [paralelosVisibles, page]);
+    const start = (page - 1) * pageSize;
+    return paralelosVisibles.slice(start, start + pageSize);
+  }, [paralelosVisibles, page, pageSize]);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   if (!puedeCrear && !esDocente) {
     return (
@@ -386,16 +431,16 @@ export default function ParalelosPage() {
   }
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden">
-      {/* Strip Utility Bar */}
-      <div className="strip-utility-bar" style={{ height: 'auto', minHeight: '44px', flexShrink: 0, padding: '0 0.75rem', gap: '0.5rem' }}>
+    <div className="min-h-0 lg:h-full flex flex-col lg:overflow-hidden">
+
+      <div className="strip-utility-bar flex-wrap" style={{ height: 'auto', minHeight: '44px', flexShrink: 0, padding: '0.35rem 0.75rem', gap: '0.5rem' }}>
         <div className="flex items-center gap-1.5 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
           <Layers className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
           <span style={{ color: 'var(--color-accent)', fontWeight: 700 }}>SACA / Paralelos</span>
-          <span style={{ color: 'var(--text-muted)' }}>—</span>
-          <span style={{ color: 'var(--text-main)' }}>{esDocente ? 'Mis Paralelos' : 'Apertura y Asignación'}</span>
+          <span style={{ color: 'var(--text-muted)' }} className="hidden sm:inline">—</span>
+          <span style={{ color: 'var(--text-main)' }} className="hidden sm:inline">{esDocente ? 'Mis Paralelos' : 'Apertura y Asignación'}</span>
         </div>
-        <div className="relative flex-1 max-w-xs">
+        <div className="relative flex-1 min-w-[160px] max-w-xs">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
           <input
             type="text"
@@ -407,17 +452,28 @@ export default function ParalelosPage() {
           />
         </div>
         <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-          {paralelosVisibles.length === 0 ? 0 : (page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, paralelosVisibles.length)} / {paralelosVisibles.length}
+          {paralelosVisibles.length === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, paralelosVisibles.length)} / {paralelosVisibles.length}
         </span>
         <div style={{ flex: 1 }} />
         <button
-          onClick={cargarDatos}
+          onClick={() => cargarDatos(true)}
           disabled={loading}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--text-main)' }}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Sync</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setModalReporte(true)}
+          disabled={paralelosVisibles.length === 0}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition cursor-pointer disabled:opacity-50"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--military-gold-primary)' }}
+          title="Exportar Reporte de Paralelos y Cupos PDF"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Reporte PDF</span>
         </button>
         {puedeCrear && (
           <button
@@ -437,32 +493,32 @@ export default function ParalelosPage() {
         </div>
       )}
 
-      {/* Split Workspace */}
       <div className="split-workspace" style={{ flex: 1, minHeight: 0 }}>
-        {/* Panel Izquierdo: Tabla compacta */}
-        <div className="workspace-main-panel">
-          <div className="workspace-table-container">
-            {paralelosPaginados.length === 0 ? (
-              <div className="flex items-center justify-center h-full" style={{ color: 'var(--text-muted)' }}>
-                <div className="text-center space-y-2">
-                  <Layers className="w-8 h-8 mx-auto opacity-30" />
-                  <p className="text-xs">No se encontraron paralelos</p>
-                </div>
-              </div>
-            ) : (
-              <table className="compact-table w-full">
-                <thead>
-                  <tr>
-                    <th>Código</th>
-                    <th>Idioma / Nivel</th>
-                    <th>Docente</th>
-                    <th>Aula</th>
-                    <th>Inscritos</th>
-                    <th>Estado</th>
+
+        <div ref={containerRef} className="workspace-main-panel">
+          <div className="workspace-table-container flex-1 overflow-x-auto lg:overflow-y-hidden flex flex-col justify-between">
+            <table className="compact-table w-full min-w-[640px]">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th className="min-w-[160px]">Idioma / Nivel</th>
+                  <th>Docente</th>
+                  <th>Aula</th>
+                  <th>Inscritos</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody className={`overflow-hidden ${!loading ? 'animate-panel-fade' : ''}`}>
+                {loading && paralelos.length === 0 ? (
+                  <TableSkeletonRows rows={pageSize} columns={6} rowHeight={56} />
+                ) : paralelosPaginados.length === 0 ? (
+                  <tr data-empty-row="true">
+                    <td colSpan={6} className="p-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                      No se encontraron paralelos con los criterios actuales.
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {paralelosPaginados.map((p) => {
+                ) : (
+                  paralelosPaginados.map((p) => {
                     const inscritos = p.inscritos ?? p.inscripciones_count ?? 0;
                     const capMax = p.capacidad_maxima ?? p.capacidad_maxima_paralelo ?? 30;
                     const estadoTexto = p.estado || p.estado_paralelo || 'Abierto';
@@ -477,36 +533,37 @@ export default function ParalelosPage() {
                       <tr
                         key={p.id_paralelo}
                         onClick={() => setParaleloSeleccionado(isSelected ? null : p)}
+                        className="row-2line min-h-[56px] h-[56px]"
                         style={{
                           cursor: 'pointer',
                           background: isSelected ? 'var(--color-primary)' : undefined,
                           color: isSelected ? '#fff' : undefined,
                         }}
                       >
-                        <td><span className="font-mono font-bold text-sky-400 text-[11px]">{p.codigo_paralelo}</span></td>
+                        <td className="whitespace-nowrap"><span className="font-mono font-bold text-sky-400 text-[11px]">{p.codigo_paralelo}</span></td>
                         <td>
-                          <div className="font-semibold text-[11px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreIdioma}</div>
-                          <div className="text-[10px]" style={{ color: isSelected ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>{nombreNivel}</div>
+                          <div className="font-semibold text-[11px] truncate max-w-[160px] leading-tight" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreIdioma}</div>
+                          <div className="text-[10px] truncate max-w-[160px] leading-tight mt-0.5" style={{ color: isSelected ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>{nombreNivel}</div>
                         </td>
-                        <td className="text-[11px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreDocente !== '—' ? nombreDocente : <span style={{ color: '#f59e0b' }}>Sin asignar</span>}</td>
-                        <td className="text-[11px] font-mono" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{nombreAula}</td>
-                        <td className="text-center font-mono text-[11px]">
+                        <td className="text-[11px] truncate max-w-[170px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreDocente !== '—' ? nombreDocente : <span style={{ color: '#f59e0b' }}>Sin asignar</span>}</td>
+                        <td className="text-[11px] font-mono whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{nombreAula}</td>
+                        <td className="text-center font-mono text-[11px] whitespace-nowrap">
                           <span style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{inscritos}</span>
                           <span style={{ color: isSelected ? 'rgba(255,255,255,0.6)' : 'var(--text-muted)' }}>/{capMax}</span>
                         </td>
-                        <td>
+                        <td className="whitespace-nowrap">
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                             {estadoTexto}
                           </span>
                         </td>
                       </tr>
                     );
-                  })}
-                </tbody>
-              </table>
-            )}
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
-          {/* Tactical Pagination */}
+
           <div className="tactical-pagination">
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
               Pág. {page} / {totalPages} &bull; {paralelosVisibles.length} registros
@@ -550,7 +607,6 @@ export default function ParalelosPage() {
           </div>
         </div>
 
-        {/* Panel Derecho: Dossier del paralelo */}
         <div className="workspace-side-panel p-3 space-y-3" style={{ background: 'var(--bg-surface)' }}>
           {paraleloSeleccionado ? (() => {
             const p = paraleloSeleccionado;
@@ -570,7 +626,7 @@ export default function ParalelosPage() {
             const sinDocente = nombreDocente === 'Sin asignar';
             return (
               <>
-                {/* Header código */}
+
                 <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border-fine)' }}>
                   <span className="font-mono font-black text-lg text-sky-400">{p.codigo_paralelo}</span>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
@@ -578,13 +634,11 @@ export default function ParalelosPage() {
                   </span>
                 </div>
 
-                {/* Idioma y Nivel */}
                 <div>
                   <p className="font-bold text-sm" style={{ color: 'var(--text-main)' }}>{nombreIdioma}</p>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{nombrePrograma} · {nombreNivel}</p>
                 </div>
 
-                {/* Stats Ocupación */}
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
                     { label: 'Inscritos', val: inscritos, col: 'var(--text-main)' },
@@ -604,7 +658,6 @@ export default function ParalelosPage() {
                   <p className="text-[10px] text-right font-mono" style={{ color: 'var(--text-muted)' }}>{porcentaje}% cubierto</p>
                 </div>
 
-                {/* Info rows */}
                 <div className="space-y-1.5 text-xs border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                   <div className="flex items-start gap-2">
                     <GraduationCap className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${sinDocente ? 'text-amber-400' : 'text-emerald-400'}`} />
@@ -629,7 +682,6 @@ export default function ParalelosPage() {
                   </div>
                 </div>
 
-                {/* Acciones */}
                 {puedeAsignar && (
                   <div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -649,7 +701,7 @@ export default function ParalelosPage() {
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => setModalBajaParalelo({ id: p.id_paralelo, codigo: p.codigo_paralelo, estado: p.estado || 'Abierto' })}
-                        className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${p.estado === 'Inactivo' ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30' : 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30'}`}
+                        className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${p.estado === 'Inactivo' ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30' : 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30'}`}
                       >
                         <ShieldAlert className="w-3 h-3" />
                         {p.estado === 'Inactivo' ? 'Reactivar' : 'Dar Baja'}
@@ -691,11 +743,13 @@ export default function ParalelosPage() {
 
             <form onSubmit={handleAperturarParalelo} className="space-y-3 text-xs">
               <div>
-                <label className="text-neutral-300 block mb-1">Código del Paralelo * (mín. 5 caracteres, ej: ING-101-A)</label>
+                <label className="text-neutral-300 block mb-1">Código del Paralelo * (5 a 20 caracteres, ej: ING-101-A)</label>
                 <input
                   type="text"
                   placeholder="Ej: ING-101-A, FRA-201-B"
                   minLength={5}
+                  maxLength={20}
+                  pattern="[A-Za-z0-9\-_]{5,20}"
                   value={formParalelo.codigo_paralelo}
                   onChange={(e) => setFormParalelo({ ...formParalelo, codigo_paralelo: e.target.value.toUpperCase() })}
                   className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white font-mono font-bold"
@@ -942,83 +996,108 @@ export default function ParalelosPage() {
         </div>
       )}
 
-      {/* Modal Confirmación de Baja Lógica del Paralelo */}
-      {modalBajaParalelo && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-amber-500/40 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-solemn-fade">
-            <div className="flex items-center gap-3 text-amber-400">
-              <ShieldAlert className="w-6 h-6 shrink-0" />
-              <h3 className="text-base font-bold text-white">
-                {modalBajaParalelo.estado === 'Inactivo' ? 'Reactivar Paralelo' : 'Baja Lógica de Paralelo'}
-              </h3>
-            </div>
-            <p className="text-xs text-neutral-300">
-              ¿Confirma cambiar el estado del paralelo <strong className="text-sky-400 font-mono">{modalBajaParalelo.codigo}</strong> a {modalBajaParalelo.estado === 'Inactivo' ? 'Abierto' : 'Inactivo'}?
-            </p>
-            <p className="text-[11px] text-neutral-400 bg-neutral-950 p-2.5 rounded-lg border border-neutral-800">
-              {modalBajaParalelo.estado === 'Inactivo'
-                ? 'El paralelo volverá a estar habilitado para docencia e inscripciones.'
-                : 'El paralelo quedará inactivo. No se permitirá nuevas inscripciones ni llamadas a lista.'}
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalBajaParalelo(null)}
-                className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmarBajaParalelo}
-                className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold shadow"
-              >
-                Confirmar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmBajaModal
+        open={Boolean(modalBajaParalelo)}
+        onClose={() => setModalBajaParalelo(null)}
+        onConfirm={handleConfirmarBajaParalelo}
+        titulo={modalBajaParalelo?.estado === 'Inactivo' ? 'Reactivar Paralelo' : 'Baja Lógica de Paralelo'}
+        nombreRegistro={modalBajaParalelo?.codigo || ''}
+        descripcion={
+          modalBajaParalelo?.estado === 'Inactivo'
+            ? 'El paralelo volverá a estar habilitado para docencia e inscripciones.'
+            : 'El paralelo quedará inactivo. No se permitirá nuevas inscripciones ni llamadas a lista.'
+        }
+        labelBoton="Confirmar"
+      />
 
-      {/* Modal Confirmación de Baja Física Definitiva del Paralelo */}
-      {modalEliminarParalelo && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-red-500/60 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-solemn-fade">
-            <div className="flex items-center gap-3 text-red-400">
-              <Trash2 className="w-6 h-6 shrink-0" />
-              <h3 className="text-base font-bold text-white">Baja Física Definitiva de Paralelo</h3>
-            </div>
-            <p className="text-xs text-neutral-300">
-              ¿Confirma la eliminación física y definitiva del paralelo <strong className="text-sky-400 font-mono">{modalEliminarParalelo.codigo}</strong>?
-            </p>
-            <div className="text-[11px] text-red-200 bg-red-950/40 p-3 rounded-lg border border-red-800/60 space-y-1">
-              <p className="font-bold flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                ADVERTENCIA IRREVERSIBLE
-              </p>
-              <p>
-                Esta acción eliminará permanentemente el paralelo y sus asignaciones docentes de la base de datos. Solo es permitida si el paralelo está inactivo y no tiene estudiantes matriculados.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalEliminarParalelo(null)}
-                className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmarEliminarParalelo}
-                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold shadow"
-              >
-                Sí, Eliminar Definitivamente
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmBajaModal
+        open={Boolean(modalEliminarParalelo)}
+        onClose={() => setModalEliminarParalelo(null)}
+        onConfirm={handleConfirmarEliminarParalelo}
+        titulo="Baja Física Definitiva de Paralelo"
+        nombreRegistro={modalEliminarParalelo?.codigo || ''}
+        descripcion="Esta acción eliminará permanentemente el paralelo y sus asignaciones docentes de la base de datos. Solo es permitida si el paralelo está inactivo y no tiene estudiantes matriculados."
+        esFisica
+        labelBoton="Sí, Eliminar Definitivamente"
+      />
+
+      <InstitutionalReportModal
+        isOpen={modalReporte}
+        onClose={() => setModalReporte(false)}
+        title="REPORTE OFICIAL DE PARALELOS, CUPOS Y ASIGNACIÓN DOCENTE"
+        subtitle="Distribución Académica de Cursos Activos · SACA - EIE"
+        codigoDoc={`REP-PAR-${new Date().toISOString().slice(0, 10)}`}
+        usuarioEmisor={usuario?.nombre || rolActivo}
+        csvFilename={`paralelos_cupos_${new Date().toISOString().slice(0, 10)}.csv`}
+        resumen={[
+          { label: 'Paralelos Listados', valor: paralelosVisibles.length },
+          {
+            label: 'Total Inscritos',
+            valor: paralelosVisibles.reduce((acc, p) => acc + Number(p.inscritos_activos ?? p.inscritos ?? 0), 0),
+            highlight: 'emerald',
+          },
+          {
+            label: 'Con Docente Asignado',
+            valor: paralelosVisibles.filter((p) => Boolean(p.docente_actual)).length,
+            highlight: 'amber',
+          },
+        ]}
+        columns={[
+          { key: 'nro', label: '#', align: 'center', render: (_r, i) => i + 1, csvValue: (_r, i) => i + 1 },
+          { key: 'codigo_paralelo', label: 'Código' },
+          {
+            key: 'idioma_nivel',
+            label: 'Idioma y Nivel',
+            render: (r) =>
+              `${typeof r.idioma === 'string' ? r.idioma : r.nivel?.programa?.idioma?.nombre_idioma || '-'} · ${
+                typeof r.nivel === 'string' ? r.nivel : r.nivel?.nombre_nivel || '-'
+              }`,
+            csvValue: (r) =>
+              `${typeof r.idioma === 'string' ? r.idioma : r.nivel?.programa?.idioma?.nombre_idioma || '-'} - ${
+                typeof r.nivel === 'string' ? r.nivel : r.nivel?.nombre_nivel || '-'
+              }`,
+          },
+          {
+            key: 'docente',
+            label: 'Docente',
+            render: (r) =>
+              typeof r.docente_actual === 'string'
+                ? r.docente_actual
+                : r.docente_actual?.nombre_docente
+                ? `${r.docente_actual.nombre_docente} ${r.docente_actual.apellido_docente}`
+                : 'Sin asignar',
+            csvValue: (r) =>
+              typeof r.docente_actual === 'string'
+                ? r.docente_actual
+                : r.docente_actual?.nombre_docente
+                ? `${r.docente_actual.nombre_docente} ${r.docente_actual.apellido_docente}`
+                : 'Sin asignar',
+          },
+          {
+            key: 'aula',
+            label: 'Aula / Horario',
+            render: (r) =>
+              `${typeof r.aula === 'string' ? r.aula : r.aula?.nombre_aula || 'Por asignar'}${
+                r.horario ? ` (${typeof r.horario === 'string' ? r.horario : `${r.horario.hora_inicio_horario}-${r.horario.hora_fin_horario}`})` : ''
+              }`,
+            csvValue: (r) => (typeof r.aula === 'string' ? r.aula : r.aula?.nombre_aula || 'Por asignar'),
+          },
+          {
+            key: 'cupos',
+            label: 'Cupos',
+            align: 'center',
+            render: (r) => `${r.inscritos_activos ?? r.inscritos ?? 0} / ${r.capacidad_maxima_paralelo ?? 30}`,
+            csvValue: (r) => `${r.inscritos_activos ?? r.inscritos ?? 0} / ${r.capacidad_maxima_paralelo ?? 30}`,
+          },
+          {
+            key: 'estado_paralelo',
+            label: 'Estado',
+            align: 'center',
+            render: (r) => <span className="font-bold text-emerald-700">{r.estado_paralelo || 'Abierto'}</span>,
+          },
+        ]}
+        rows={paralelosVisibles}
+      />
     </div>
   );
 }
