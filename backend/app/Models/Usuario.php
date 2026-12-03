@@ -39,4 +39,3 @@ class Usuario extends Model
         return $this->belongsTo(Estudiante::class, 'id_estudiante', 'id_estudiante');
     }
 }
-

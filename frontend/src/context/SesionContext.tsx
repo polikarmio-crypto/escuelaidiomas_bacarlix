@@ -20,6 +20,7 @@ export interface UsuarioActual {
   subtitulo: string;
   id_estudiante?: number | null;
   id_docente?: number | null;
+  token?: string;
 }
 
 export interface InfoRolConfig {
@@ -46,7 +47,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '9999',
     descripcion: 'Administra los catálogos base del sistema: gestiones, idiomas, aulas y aforos, horarios, modalidades, tipos de programa y tipos de pago.',
     color: '#eab308',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/catalogos', '/estructura', '/docentes', '/estudiantes', '/paralelos', '/inscripciones', '/calificaciones', '/asistencia', '/cajas', '/almacen', '/metodos-numericos', '/logs'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/catalogos', '/estructura', '/docentes', '/estudiantes', '/paralelos', '/inscripciones', '/calificaciones', '/asistencia', '/cajas', '/almacen', '/metodos-numericos', '/logs', '/personal', '/configuracion'],
   },
   JEFE_ACADEMICO: {
     id: 'JEFE_ACADEMICO',
@@ -58,7 +59,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '5050',
     descripcion: 'Planifica programas, niveles y libros; registra docentes e idiomas; inscribe alumnos validando cupos; apertura paralelos y supervisa actas y exámenes de nivel.',
     color: '#3b82f6',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/estructura', '/docentes', '/estudiantes', '/paralelos', '/inscripciones', '/calificaciones', '/asistencia', '/metodos-numericos', '/logs'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/estructura', '/docentes', '/estudiantes', '/paralelos', '/inscripciones', '/calificaciones', '/asistencia', '/metodos-numericos', '/logs', '/personal', '/configuracion'],
   },
   DOCENTE: {
     id: 'DOCENTE',
@@ -70,7 +71,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '1010',
     descripcion: 'Consulta sus paralelos y su cronograma de rotación; registra partes de asistencia y calificaciones bajo normativa institucional.',
     color: '#10b981',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/paralelos', '/calificaciones', '/asistencia'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/paralelos', '/calificaciones', '/asistencia', '/configuracion'],
   },
   CAJERO: {
     id: 'CAJERO',
@@ -82,7 +83,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '3030',
     descripcion: 'Controla el flujo de atención en ventanilla, atiende turnos convocados, procesa cobros y emite comprobantes oficiales.',
     color: '#f59e0b',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/cajas'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/cajas', '/configuracion'],
   },
   ALMACENERO: {
     id: 'ALMACENERO',
@@ -94,7 +95,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '4040',
     descripcion: 'Supervisa las existencias físicas de textos, registra movimientos de entrada y salida de depósito y gestiona órdenes de reposición.',
     color: '#ec4899',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/almacen'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/almacen', '/configuracion'],
   },
   ESTUDIANTE: {
     id: 'ESTUDIANTE',
@@ -106,7 +107,7 @@ export const ROLES_CONFIG: Record<RolUsuario, InfoRolConfig> = {
     pinSeguridad: '',
     descripcion: 'Consulta su historial de avance curricular y calificaciones, sus cursos inscritos, y solicita turnos digitales para trámites en ventanilla.',
     color: '#06b6d4',
-    rutasPermitidas: ['/', '/login', '/dashboard', '/calificaciones', '/cajas', '/inscripciones'],
+    rutasPermitidas: ['/', '/login', '/dashboard', '/calificaciones', '/cajas', '/inscripciones', '/configuracion'],
   },
 };
 
@@ -135,6 +136,32 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
   const [usuarioPersonalizado, setUsuarioPersonalizado] = useState<Partial<UsuarioActual> | null>(null);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const w = window as unknown as { __eieFetchPatched?: boolean };
+      if (!w.__eieFetchPatched) {
+        w.__eieFetchPatched = true;
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
+          if (url.includes('/api/v1/')) {
+            try {
+              const token = sessionStorage.getItem('eie_token');
+              if (token) {
+                const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+                if (!headers.has('Authorization')) {
+                  headers.set('Authorization', `Bearer ${token}`);
+                }
+                return originalFetch(input, { ...init, headers });
+              }
+            } catch (e) {}
+          }
+          return originalFetch(input, init);
+        };
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     try {
       const auth = sessionStorage.getItem('eie_auth');
       const userJson = sessionStorage.getItem('eie_user');
@@ -161,6 +188,9 @@ export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
     try {
       sessionStorage.setItem('eie_auth', 'true');
       sessionStorage.setItem('eie_user', JSON.stringify(datos));
+      if (datos.token) {
+        sessionStorage.setItem('eie_token', datos.token);
+      }
       localStorage.removeItem('eie_auth');
       localStorage.removeItem('eie_role');
       localStorage.removeItem('eie_email');
