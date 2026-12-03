@@ -1,6 +1,3 @@
-Aquí tienes tu `README.md` actualizado conservando **exactamente tu formato original, tus enlaces de ramas, tus guías para Windows y Linux/CachyOS y cero emoticonos**, pero integrando todos los módulos, correcciones, puertos, respaldos, gestión de personal y reglas de seguridad que se añadieron al sistema:
-
-```markdown
 # Sistema de Gestión Académica — EIE
 
 Sistema de la Escuela de Idiomas del Ejército (EIE - SACA CEDMIL). El proyecto se ejecuta mediante Docker Compose e incluye PostgreSQL, Laravel, Next.js y Quarkus.
