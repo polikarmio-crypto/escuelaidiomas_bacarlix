@@ -23,16 +23,17 @@ class AsistenciaController extends Controller
         $idParalelo = $validated['id_paralelo'];
         $fecha = $validated['fecha'] ?? Carbon::now()->toDateString();
 
-        $paralelo = Paralelo::with([
-            'nivel.programa.idioma',
-            'horario',
-            'aula',
-            'asignacionActiva.docente',
-            'inscripciones' => function ($q) {
-                $q->whereIn('estado_inscripcion', ['Activa', 'En curso'])
-                  ->with('estudiante.militar');
-            }
-        ])->findOrFail($idParalelo);
+        $paralelo = Paralelo::query()
+            ->select(['id_paralelo', 'id_nivel', 'id_horario', 'id_aula', 'codigo_paralelo'])
+            ->with([
+                'nivel:id_nivel,id_programa,nombre_nivel',
+                'nivel.programa:id_programa,id_idioma',
+                'nivel.programa.idioma:id_idioma,nombre_idioma',
+                'horario:id_horario,hora_inicio_horario,hora_fin_horario',
+                'aula:id_aula,nombre_aula',
+                'asignacionActiva.docente:id_docente,nombre_docente,apellido_docente',
+            ])
+            ->findOrFail($idParalelo);
 
         if ($request->filled('id_docente')) {
             $idDoc = (int) $request->id_docente;
@@ -48,12 +49,25 @@ class AsistenciaController extends Controller
             }
         }
 
-        $asistenciasExistentes = Asistencia::where('id_paralelo', $idParalelo)
+        $inscripciones = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
+            ->where('id_paralelo', $idParalelo)
+            ->whereIn('estado_inscripcion', ['Activa', 'En curso'])
+            ->with([
+                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar',
+            ])
+            ->orderBy('id_inscripcion')
+            ->get();
+
+        $asistenciasExistentes = Asistencia::query()
+            ->select(['id_asistencia', 'id_inscripcion', 'estado_asistencia', 'observacion'])
+            ->where('id_paralelo', $idParalelo)
             ->where('fecha_asistencia', $fecha)
             ->get()
             ->keyBy('id_inscripcion');
 
-        $estudiantes = $paralelo->inscripciones->map(function ($ins) use ($asistenciasExistentes) {
+        $estudiantes = $inscripciones->filter(fn($ins) => $ins->estudiante !== null)->map(function ($ins) use ($asistenciasExistentes) {
             $reg = $asistenciasExistentes->get($ins->id_inscripcion);
 
             return [
@@ -65,9 +79,9 @@ class AsistenciaController extends Controller
                 'grado_militar' => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,
                 'id_asistencia' => $reg ? $reg->id_asistencia : null,
                 'estado_asistencia' => $reg ? $reg->estado_asistencia : 'Presente',
-                'observacion' => $reg ? $reg->observacion : '',
+                'observacion' => $reg ? ($reg->observacion ?? '') : '',
             ];
-        });
+        })->values();
 
         $resumen = [
             'total_alumnos' => $estudiantes->count(),
@@ -81,8 +95,8 @@ class AsistenciaController extends Controller
             'paralelo' => [
                 'id_paralelo' => $paralelo->id_paralelo,
                 'codigo_paralelo' => $paralelo->codigo_paralelo,
-                'idioma' => $paralelo->nivel->programa->idioma->nombre_idioma,
-                'nivel' => $paralelo->nivel->nombre_nivel,
+                'idioma' => $paralelo->nivel?->programa?->idioma?->nombre_idioma ?? 'Inglés',
+                'nivel' => $paralelo->nivel?->nombre_nivel ?? 'Nivel',
                 'docente' => $paralelo->asignacionActiva && $paralelo->asignacionActiva->docente
                     ? "{$paralelo->asignacionActiva->docente->nombre_docente} {$paralelo->asignacionActiva->docente->apellido_docente}"
                     : 'Sin Docente Titular',
@@ -160,15 +174,31 @@ class AsistenciaController extends Controller
 
     public function reporte($idParalelo)
     {
-        $paralelo = Paralelo::with([
-            'nivel.programa.idioma',
-            'horario',
-            'aula',
-            'asignacionActiva.docente',
-            'inscripciones.estudiante.militar'
-        ])->findOrFail($idParalelo);
+        $paralelo = Paralelo::query()
+            ->select(['id_paralelo', 'id_nivel', 'id_horario', 'id_aula', 'codigo_paralelo'])
+            ->with([
+                'nivel:id_nivel,id_programa,nombre_nivel',
+                'nivel.programa:id_programa,id_idioma',
+                'nivel.programa.idioma:id_idioma,nombre_idioma',
+                'horario:id_horario,hora_inicio_horario,hora_fin_horario',
+                'aula:id_aula,nombre_aula',
+                'asignacionActiva.docente:id_docente,nombre_docente,apellido_docente',
+            ])
+            ->findOrFail($idParalelo);
 
-        $asistencias = Asistencia::where('id_paralelo', $idParalelo)
+        $inscripciones = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
+            ->where('id_paralelo', $idParalelo)
+            ->with([
+                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar',
+            ])
+            ->orderBy('id_inscripcion')
+            ->get();
+
+        $asistencias = Asistencia::query()
+            ->select(['id_inscripcion', 'fecha_asistencia', 'estado_asistencia'])
+            ->where('id_paralelo', $idParalelo)
             ->orderBy('fecha_asistencia')
             ->get();
 
@@ -178,7 +208,7 @@ class AsistenciaController extends Controller
 
         $agrupado = $asistencias->groupBy('id_inscripcion');
 
-        $matriz = $paralelo->inscripciones->map(function ($ins) use ($agrupado, $fechas) {
+        $matriz = $inscripciones->filter(fn($ins) => $ins->estudiante !== null)->map(function ($ins) use ($agrupado, $fechas) {
             $registrosAlumno = $agrupado->get($ins->id_inscripcion, collect());
 
             $totalSesiones = $fechas->count();
@@ -205,7 +235,7 @@ class AsistenciaController extends Controller
                 'porcentaje_asistencia' => $ponderacion,
                 'estado_asistencia_general' => $ponderacion >= 80 ? 'REGULAR' : ($ponderacion >= 65 ? 'OBSERVADO' : 'CRÍTICO'),
             ];
-        });
+        })->values();
 
         AuditLogger::academico(AuditLogger::LEVEL_INFO, 'GENERACION_REPORTE_ASISTENCIA', [
             'id_paralelo' => $idParalelo,
@@ -222,8 +252,8 @@ class AsistenciaController extends Controller
             'paralelo' => [
                 'id_paralelo' => $paralelo->id_paralelo,
                 'codigo' => $paralelo->codigo_paralelo,
-                'idioma' => $paralelo->nivel->programa->idioma->nombre_idioma,
-                'nivel' => $paralelo->nivel->nombre_nivel,
+                'idioma' => $paralelo->nivel?->programa?->idioma?->nombre_idioma ?? 'Inglés',
+                'nivel' => $paralelo->nivel?->nombre_nivel ?? 'Nivel',
                 'aula' => $paralelo->aula ? $paralelo->aula->nombre_aula : 'Aula Principal',
                 'horario' => $paralelo->horario ? "{$paralelo->horario->hora_inicio_horario} a {$paralelo->horario->hora_fin_horario}" : 'Turno Regular',
                 'docente' => $paralelo->asignacionActiva && $paralelo->asignacionActiva->docente
@@ -256,4 +286,3 @@ class AsistenciaController extends Controller
         ]);
     }
 }
-

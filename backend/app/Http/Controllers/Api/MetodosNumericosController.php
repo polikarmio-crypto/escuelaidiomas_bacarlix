@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Inscripcion;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class MetodosNumericosController extends Controller
 {
@@ -573,5 +575,303 @@ class MetodosNumericosController extends Controller
         $res['tablaAjuste'] = $tablaAjuste;
 
         return $res;
+    }
+
+    public function estudiantesParalelo($id)
+    {
+        $inscripciones = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo', 'estado_inscripcion'])
+            ->where('id_paralelo', (int) $id)
+            ->whereNotIn('estado_inscripcion', ['Baja', 'Anulada', 'Retirada', 'Retirado'])
+            ->whereHas('estudiante', function ($q) {
+                $q->whereNull('deleted_at');
+            })
+            ->with([
+                'estudiante:id_estudiante,codigo_eie,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar',
+                'librosAvance' => function ($q) {
+                    $q->select(['id_inscripcion_libro', 'id_inscripcion', 'id_libro', 'estado_libro'])
+                      ->orderBy('id_inscripcion_libro');
+                },
+                'librosAvance.libro:id_libro,nombre_libro,numero_libro',
+                'librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_final_libro',
+            ])
+            ->orderBy('id_inscripcion')
+            ->get();
+
+        $resultado = [];
+        foreach ($inscripciones as $ins) {
+            $est = $ins->estudiante;
+            if (!$est) {
+                continue;
+            }
+
+            $notasPorLibro = [];
+            $suma = 0.0;
+            $idxFallback = 1;
+
+            foreach ($ins->librosAvance as $avance) {
+                $eval = $avance->evaluacion;
+                $numLibro = (int) ($avance->libro?->numero_libro ?? $idxFallback);
+                $nombreLibro = $avance->libro?->nombre_libro ?? "Libro {$numLibro}";
+                $idxFallback++;
+
+                if ($eval && $eval->nota_final_libro !== null) {
+                    $nota = round((float) $eval->nota_final_libro, 2);
+                    $notasPorLibro[] = [
+                        'libro' => $nombreLibro,
+                        'numero_libro' => $numLibro,
+                        'nota' => $nota,
+                    ];
+                    $suma += $nota;
+                }
+            }
+
+            usort($notasPorLibro, fn($a, $b) => $a['numero_libro'] <=> $b['numero_libro']);
+            $cantidad = count($notasPorLibro);
+            $promedio = $cantidad > 0 ? round($suma / $cantidad, 2) : null;
+
+            $resultado[] = [
+                'id' => (int) $est->id_estudiante,
+                'id_estudiante' => (int) $est->id_estudiante,
+                'codigo_eie' => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $est->id_estudiante),
+                'ci' => $est->ci_estudiante,
+                'nombre_completo' => trim("{$est->nombre_estudiante} {$est->apellido_estudiante}"),
+                'grado_categoria' => $est->militar?->grado_militar ?: ucfirst(strtolower($est->tipo_estudiante ?? 'Civil')),
+                'notas_por_libro' => $notasPorLibro,
+                'promedio_actual' => $promedio,
+            ];
+        }
+
+        usort($resultado, fn($a, $b) => strcmp($a['nombre_completo'], $b['nombre_completo']));
+
+        return response()->json(['data' => $resultado]);
+    }
+
+    public function monitoreoPreventivo(Request $request)
+    {
+        $idiomaId     = $request->filled('idioma_id') ? (int) $request->query('idioma_id') : null;
+        $nivelId      = $request->filled('nivel_id') ? (int) $request->query('nivel_id') : null;
+        $libroId      = $request->filled('libro_id') ? (int) $request->query('libro_id') : null;
+        $paraleloId   = $request->filled('paralelo_id') ? (int) $request->query('paralelo_id') : null;
+        $estudianteId = $request->filled('estudiante_id') ? (int) $request->query('estudiante_id') : null;
+
+        $idiomas = DB::table('idioma')
+            ->select(['id_idioma', 'nombre_idioma'])
+            ->whereNull('deleted_at')
+            ->where('estado_idioma', 'Activo')
+            ->orderBy('nombre_idioma')
+            ->get();
+
+        $paralelos = DB::table('paralelo')
+            ->join('nivel', 'paralelo.id_nivel', '=', 'nivel.id_nivel')
+            ->join('programa', 'nivel.id_programa', '=', 'programa.id_programa')
+            ->join('idioma', 'programa.id_idioma', '=', 'idioma.id_idioma')
+            ->whereNull('paralelo.deleted_at')
+            ->whereNull('nivel.deleted_at')
+            ->whereNull('programa.deleted_at')
+            ->whereNull('idioma.deleted_at')
+            ->where('idioma.estado_idioma', 'Activo')
+            ->select([
+                'paralelo.id_paralelo',
+                'paralelo.codigo_paralelo',
+                'nivel.id_nivel',
+                'nivel.nombre_nivel',
+                'idioma.id_idioma',
+                'idioma.nombre_idioma',
+            ])
+            ->orderBy('idioma.nombre_idioma')
+            ->orderBy('nivel.numero_nivel')
+            ->orderBy('paralelo.codigo_paralelo')
+            ->get();
+
+        $evalStatsQuery = DB::table('evaluacion_libro')
+            ->join('inscripcion_libro', 'evaluacion_libro.id_inscripcion_libro', '=', 'inscripcion_libro.id_inscripcion_libro')
+            ->join('inscripcion', 'inscripcion_libro.id_inscripcion', '=', 'inscripcion.id_inscripcion')
+            ->join('estudiante', 'inscripcion.id_estudiante', '=', 'estudiante.id_estudiante')
+            ->join('libro', 'inscripcion_libro.id_libro', '=', 'libro.id_libro')
+            ->join('nivel', 'libro.id_nivel', '=', 'nivel.id_nivel')
+            ->join('programa', 'nivel.id_programa', '=', 'programa.id_programa')
+            ->whereNull('estudiante.deleted_at')
+            ->whereNotIn('inscripcion.estado_inscripcion', ['Baja', 'Anulada', 'Retirada', 'Retirado'])
+            ->whereNotNull('evaluacion_libro.nota_final_libro');
+
+        if ($idiomaId) {
+            $evalStatsQuery->where('programa.id_idioma', $idiomaId);
+        }
+        if ($nivelId) {
+            $evalStatsQuery->where('nivel.id_nivel', $nivelId);
+        }
+        if ($libroId) {
+            $evalStatsQuery->where('libro.id_libro', $libroId);
+        }
+        if ($paraleloId) {
+            $evalStatsQuery->where('inscripcion.id_paralelo', $paraleloId);
+        }
+        if ($estudianteId) {
+            $evalStatsQuery->where('estudiante.id_estudiante', $estudianteId);
+        }
+
+        $statsPorLibro = $evalStatsQuery
+            ->groupBy('libro.id_libro')
+            ->selectRaw('libro.id_libro, ROUND(AVG(evaluacion_libro.nota_final_libro)::numeric, 1) as promedio_nota, COUNT(*) as evaluaciones_count')
+            ->get()
+            ->keyBy('id_libro');
+
+        $librosQuery = DB::table('libro')
+            ->join('nivel', 'libro.id_nivel', '=', 'nivel.id_nivel')
+            ->join('programa', 'nivel.id_programa', '=', 'programa.id_programa')
+            ->join('idioma', 'programa.id_idioma', '=', 'idioma.id_idioma')
+            ->whereNull('libro.deleted_at')
+            ->whereNull('nivel.deleted_at')
+            ->whereNull('programa.deleted_at')
+            ->whereNull('idioma.deleted_at')
+            ->where('idioma.estado_idioma', 'Activo')
+            ->where('libro.estado_libro', 'Activo')
+            ->select([
+                'libro.id_libro',
+                'libro.numero_libro',
+                'libro.nombre_libro',
+                'nivel.id_nivel',
+                'nivel.numero_nivel',
+                'nivel.nombre_nivel',
+                'idioma.id_idioma',
+                'idioma.nombre_idioma',
+            ])
+            ->orderBy('idioma.nombre_idioma')
+            ->orderBy('nivel.numero_nivel')
+            ->orderBy('libro.numero_libro');
+
+        if ($idiomaId) {
+            $librosQuery->where('idioma.id_idioma', $idiomaId);
+        }
+        if ($nivelId) {
+            $librosQuery->where('nivel.id_nivel', $nivelId);
+        }
+        if ($libroId) {
+            $librosQuery->where('libro.id_libro', $libroId);
+        }
+
+        $librosCatalogo = $librosQuery->get()->map(function ($lib) use ($statsPorLibro) {
+            $st = $statsPorLibro->get($lib->id_libro);
+            return [
+                'id_libro'           => (int) $lib->id_libro,
+                'numero_libro'       => (int) $lib->numero_libro,
+                'nombre_libro'       => $lib->nombre_libro,
+                'id_nivel'           => (int) $lib->id_nivel,
+                'numero_nivel'       => (int) $lib->numero_nivel,
+                'nombre_nivel'       => $lib->nombre_nivel,
+                'id_idioma'          => (int) $lib->id_idioma,
+                'nombre_idioma'      => $lib->nombre_idioma,
+                'promedio_nota'      => $st ? (float) $st->promedio_nota : null,
+                'evaluaciones_count' => $st ? (int) $st->evaluaciones_count : 0,
+            ];
+        })->values();
+
+        $insQuery = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo', 'estado_inscripcion'])
+            ->whereNotIn('estado_inscripcion', ['Baja', 'Anulada', 'Retirada', 'Retirado'])
+            ->whereHas('estudiante', fn($q) => $q->whereNull('deleted_at'))
+            ->whereHas('paralelo.nivel.programa.idioma', function ($q) use ($idiomaId, $nivelId) {
+                $q->whereNull('deleted_at')->where('estado_idioma', 'Activo');
+                if ($idiomaId) {
+                    $q->where('idioma.id_idioma', $idiomaId);
+                }
+            })
+            ->with([
+                'estudiante:id_estudiante,codigo_eie,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar',
+                'paralelo:id_paralelo,id_nivel,codigo_paralelo',
+                'paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                'paralelo.nivel.programa:id_programa,id_idioma',
+                'paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                'librosAvance' => fn($q) => $q->select(['id_inscripcion_libro', 'id_inscripcion', 'id_libro'])->orderBy('id_inscripcion_libro'),
+                'librosAvance.libro:id_libro,id_nivel,nombre_libro,numero_libro',
+                'librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_final_libro',
+            ]);
+
+        if ($nivelId) {
+            $insQuery->whereHas('paralelo', fn($q) => $q->where('id_nivel', $nivelId));
+        }
+        if ($paraleloId) {
+            $insQuery->where('id_paralelo', $paraleloId);
+        }
+        if ($estudianteId) {
+            $insQuery->where('id_estudiante', $estudianteId);
+        }
+        if ($libroId) {
+            $insQuery->whereHas('librosAvance', fn($q) => $q->where('id_libro', $libroId));
+        }
+
+        $estudiantesMap = [];
+        foreach ($insQuery->get() as $ins) {
+            $est = $ins->estudiante;
+            if (!$est) {
+                continue;
+            }
+            $estId = (int) $est->id_estudiante;
+            $idiomaNombre = $ins->paralelo?->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma';
+            $idiomaIdRow  = (int) ($ins->paralelo?->nivel?->programa?->idioma?->id_idioma ?? 0);
+            $nivelNombre  = $ins->paralelo?->nivel?->nombre_nivel ?? 'Nivel';
+            $nivelIdRow   = (int) ($ins->paralelo?->nivel?->id_nivel ?? 0);
+
+            if (!isset($estudiantesMap[$estId])) {
+                $estudiantesMap[$estId] = [
+                    'id'              => $estId,
+                    'id_estudiante'   => $estId,
+                    'codigo_eie'      => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
+                    'ci'              => $est->ci_estudiante,
+                    'nombre_completo' => trim("{$est->nombre_estudiante} {$est->apellido_estudiante}"),
+                    'grado_categoria' => $est->militar?->grado_militar ?: ucfirst(strtolower($est->tipo_estudiante ?? 'Civil')),
+                    'id_paralelo'     => (int) $ins->id_paralelo,
+                    'codigo_paralelo' => $ins->paralelo?->codigo_paralelo ?? '',
+                    'id_nivel'        => $nivelIdRow,
+                    'nombre_nivel'    => $nivelNombre,
+                    'id_idioma'       => $idiomaIdRow,
+                    'nombre_idioma'   => $idiomaNombre,
+                    'notas_por_libro' => [],
+                    'promedio_actual' => null,
+                ];
+            }
+
+            foreach ($ins->librosAvance as $avance) {
+                if ($libroId && (int) $avance->id_libro !== $libroId) {
+                    continue;
+                }
+                $eval = $avance->evaluacion;
+                if ($eval && $eval->nota_final_libro !== null) {
+                    $numLib = (int) ($avance->libro?->numero_libro ?? 1);
+                    $estudiantesMap[$estId]['notas_por_libro'][] = [
+                        'id_libro'      => (int) $avance->id_libro,
+                        'libro'         => $avance->libro?->nombre_libro ?? "Libro {$numLib}",
+                        'numero_libro'  => $numLib,
+                        'id_nivel'      => $nivelIdRow,
+                        'nombre_nivel'  => $nivelNombre,
+                        'id_idioma'     => $idiomaIdRow,
+                        'nombre_idioma' => $idiomaNombre,
+                        'nota'          => round((float) $eval->nota_final_libro, 2),
+                    ];
+                }
+            }
+        }
+
+        $estudiantes = [];
+        foreach ($estudiantesMap as $estItem) {
+            usort($estItem['notas_por_libro'], fn($a, $b) => $a['numero_libro'] <=> $b['numero_libro']);
+            $cnt = count($estItem['notas_por_libro']);
+            if ($cnt > 0) {
+                $suma = array_sum(array_column($estItem['notas_por_libro'], 'nota'));
+                $estItem['promedio_actual'] = round($suma / $cnt, 2);
+            }
+            $estudiantes[] = $estItem;
+        }
+        usort($estudiantes, fn($a, $b) => strcmp($a['nombre_completo'], $b['nombre_completo']));
+
+        return response()->json([
+            'idiomas'        => $idiomas,
+            'libros'         => $librosCatalogo,
+            'paralelos'      => $paralelos,
+            'estudiantes'    => $estudiantes,
+        ]);
     }
 }

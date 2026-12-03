@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     libzip-dev \
     libicu-dev \
+    postgresql-client \
     unzip \
     git \
     curl \
@@ -49,6 +50,8 @@ RUN if [ ! -f .env ]; then cp .env.example .env; fi
 EXPOSE 8000
 
 # Ejecutar migraciones y seed al iniciar, luego servir
-CMD php artisan key:generate --force; \
+CMD mkdir -p /var/www/html/storage/app/backups /var/www/storage/app/backups; \
+    php artisan key:generate --force; \
     php artisan migrate --force --seed; \
+    (while true; do php artisan schedule:run --no-interaction >> /dev/null 2>&1; sleep 60; done) & \
     php artisan serve --host=0.0.0.0 --port=8000

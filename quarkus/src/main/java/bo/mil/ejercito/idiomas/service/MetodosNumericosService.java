@@ -6,9 +6,6 @@ import java.util.*;
 @ApplicationScoped
 public class MetodosNumericosService {
 
-    // =========================================================================
-    // 1. DTOs PARA MÍNIMOS CUADRADOS (SUMA DE CUADRADOS DE LAS DIFERENCIAS)
-    // =========================================================================
     public static class PuntoData {
         public double x;
         public double y;
@@ -27,11 +24,11 @@ public class MetodosNumericosService {
         public double y;
         public String etiqueta;
         public double yEstimado;
-        public double residuo;          // (y - yEstimado)
-        public double residuoCuadrado;  // (y - yEstimado)^2 : Diferencia al Cuadrado
-        public double xCuadrado;        // x^2
-        public double yCuadrado;        // y^2
-        public double xy;               // x * y
+        public double residuo;
+        public double residuoCuadrado;
+        public double xCuadrado;
+        public double yCuadrado;
+        public double xy;
     }
 
     public static class ProyeccionFutura {
@@ -55,23 +52,19 @@ public class MetodosNumericosService {
         public double sumXY;
         public double mediaX;
         public double mediaY;
-        public double pendienteM;         // m
-        public double interceptoB;        // b
-        public String ecuacionRecta;      // y = m*x + b
-        public double sse;                // Suma de Cuadrados del Error / Diferencias de Cuadrados
-        public double sst;                // Suma Total de Cuadrados
-        public double ssr;                // Suma de Cuadrados de la Regresión
-        public double r2;                 // Coeficiente de Determinación R^2 (0 a 1)
-        public double rPearson;           // Coeficiente de Correlación de Pearson r (-1 a 1)
-        public double errorEstandar;      // Desviación estándar del error
+        public double pendienteM;
+        public double interceptoB;
+        public String ecuacionRecta;
+        public double sse;
+        public double sst;
+        public double ssr;
+        public double r2;
+        public double rPearson;
+        public double errorEstandar;
         public List<FilaTablaCuadrados> tablaDiferencias;
         public List<ProyeccionFutura> proyecciones;
     }
 
-    /**
-     * Resuelve el Método de Mínimos Cuadrados para ajuste lineal minimizando
-     * la suma de los cuadrados de las diferencias: SSE = SUM((y_i - y_hat_i)^2)
-     */
     public MinimosCuadradosResultado calcularMinimosCuadrados(List<PuntoData> puntos, List<Double> periodosFuturos) {
         if (puntos == null || puntos.size() < 2) {
             throw new IllegalArgumentException("Se requieren al menos 2 puntos para el método de mínimos cuadrados.");
@@ -91,7 +84,6 @@ public class MetodosNumericosService {
         double mediaX = sumX / n;
         double mediaY = sumY / n;
 
-        // Fórmulas analíticas de mínimos cuadrados
         double denominadorM = (n * sumX2) - (sumX * sumX);
         if (Math.abs(denominadorM) < 1e-9) {
             throw new ArithmeticException("División por cero en mínimos cuadrados: valores de X no presentan variabilidad.");
@@ -100,7 +92,6 @@ public class MetodosNumericosService {
         double m = ((n * sumXY) - (sumX * sumY)) / denominadorM;
         double b = mediaY - (m * mediaX);
 
-        // Tabla detallada de diferencias de cuadrados paso a paso
         List<FilaTablaCuadrados> tabla = new ArrayList<>();
         double sse = 0.0;
         double sst = 0.0;
@@ -128,7 +119,6 @@ public class MetodosNumericosService {
         double rPearson = (m >= 0 ? 1 : -1) * Math.sqrt(r2);
         double errorEstandar = n > 2 ? Math.sqrt(sse / (n - 2)) : 0.0;
 
-        // Proyecciones a futuro
         List<ProyeccionFutura> proyecciones = new ArrayList<>();
         if (periodosFuturos != null) {
             for (Double xFuturo : periodosFuturos) {
@@ -161,14 +151,11 @@ public class MetodosNumericosService {
         return res;
     }
 
-    // =========================================================================
-    // 2. INTERPOLACIÓN POR DIFERENCIAS DIVIDIDAS DE NEWTON
-    // =========================================================================
     public static class NewtonResultado {
         public int grado;
         public double xEvaluado;
         public double valorInterpolado;
-        public List<Double> coeficientes; // a0, a1, a2...
+        public List<Double> coeficientes;
         public double[][] tablaDiferenciasDivididas;
         public String polinomioNewton;
     }
@@ -184,14 +171,12 @@ public class MetodosNumericosService {
             f[i][0] = y.get(i);
         }
 
-        // Construcción de la tabla triangular de diferencias divididas
         for (int j = 1; j < n; j++) {
             for (int i = 0; i < n - j; i++) {
                 f[i][j] = (f[i + 1][j - 1] - f[i][j - 1]) / (x.get(i + j) - x.get(i));
             }
         }
 
-        // Evaluación de Newton para xEval
         double resultado = f[0][0];
         double producto = 1.0;
         StringBuilder poli = new StringBuilder(String.format("%.3f", f[0][0]));
@@ -225,9 +210,6 @@ public class MetodosNumericosService {
         return res;
     }
 
-    // =========================================================================
-    // 3. INVESTIGACIÓN OPERATIVA: PROGRAMACIÓN LINEAL (MÉTODO SIMPLEX)
-    // =========================================================================
     public static class SimplexResultado {
         public boolean optimoEncontrado;
         public double valorZOptimo;
@@ -236,11 +218,6 @@ public class MetodosNumericosService {
         public double[][] tablaFinal;
     }
 
-    /**
-     * Resuelve un modelo de Programación Lineal estándar de Maximización:
-     * Max Z = c1*X1 + c2*X2
-     * s.a. A * X <= B
-     */
     public SimplexResultado resolverSimplexMax(double[] c, double[][] A, double[] b) {
         int numRestricciones = b.length;
         int numVars = c.length;
@@ -250,18 +227,16 @@ public class MetodosNumericosService {
 
         double[][] tabla = new double[filas][cols];
 
-        // Llenar restricciones
         for (int i = 0; i < numRestricciones; i++) {
             for (int j = 0; j < numVars; j++) {
                 tabla[i][j] = A[i][j];
             }
-            // Variables de holgura
+
             tabla[i][numVars + i] = 1.0;
-            // Lado derecho (RHS)
+
             tabla[i][cols - 1] = b[i];
         }
 
-        // Fila Z (costos reducidos en forma canónica negativa)
         for (int j = 0; j < numVars; j++) {
             tabla[filas - 1][j] = -c[j];
         }
@@ -275,7 +250,6 @@ public class MetodosNumericosService {
         while (iteracion < maxIter) {
             iteracion++;
 
-            // 1. Encontrar columna pivote (más negativo en fila Z)
             int colPivote = -1;
             double menorValor = 0.0;
             for (int j = 0; j < cols - 1; j++) {
@@ -290,7 +264,6 @@ public class MetodosNumericosService {
                 break;
             }
 
-            // 2. Encontrar fila pivote (mínimo cociente positivo RHS / colPivote)
             int filaPivote = -1;
             double menorCociente = Double.MAX_VALUE;
             for (int i = 0; i < numRestricciones; i++) {
@@ -310,13 +283,11 @@ public class MetodosNumericosService {
 
             pasos.add(String.format("Iteración %d: Variable entrante Columna %d, Variable saliente Fila %d.", iteracion, colPivote + 1, filaPivote + 1));
 
-            // 3. Normalizar fila pivote
             double elementoPivote = tabla[filaPivote][colPivote];
             for (int j = 0; j < cols; j++) {
                 tabla[filaPivote][j] /= elementoPivote;
             }
 
-            // 4. Eliminación de Gauss-Jordan en las demás filas
             for (int i = 0; i < filas; i++) {
                 if (i != filaPivote) {
                     double factor = tabla[i][colPivote];
@@ -332,7 +303,6 @@ public class MetodosNumericosService {
         res.valorZOptimo = Math.round(tabla[filas - 1][cols - 1] * 100.0) / 100.0;
         res.variablesDecision = new LinkedHashMap<>();
 
-        // Identificar valores óptimos de X1, X2...
         for (int j = 0; j < numVars; j++) {
             int cuentaUnos = 0;
             int filaUno = -1;
