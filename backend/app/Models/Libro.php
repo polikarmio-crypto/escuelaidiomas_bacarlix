@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Libro extends Model
 {
+    use SoftDeletes;
     protected $table = 'libro';
     protected $primaryKey = 'id_libro';
 
@@ -13,6 +15,7 @@ class Libro extends Model
         'id_nivel',
         'numero_libro',
         'nombre_libro',
+        'estado_libro',
     ];
 
     public function nivel()

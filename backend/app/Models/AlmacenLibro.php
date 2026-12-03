@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class AlmacenLibro extends Model
 {
+    use SoftDeletes;
     protected $table = 'almacen_libro';
     protected $primaryKey = 'id_almacen_libro';
 
@@ -15,6 +17,7 @@ class AlmacenLibro extends Model
         'punto_reorden_almacen',
         'stock_minimo_almacen',
         'stock_maximo_almacen',
+        'estado_almacen',
     ];
 
     public function libro()

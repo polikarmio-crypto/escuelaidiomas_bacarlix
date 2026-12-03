@@ -3,17 +3,31 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AlmacenLibro;
+use App\Models\Aula;
+use App\Models\Docente;
+use App\Models\Estudiante;
+use App\Models\Horario;
+use App\Models\Idioma;
+use App\Models\Libro;
+use App\Models\LogAuditoria;
+use App\Models\Nivel;
+use App\Models\Paralelo;
+use App\Models\PersonalAdministrativo;
+use App\Models\Programa;
+use App\Models\TipoPago;
+use App\Models\TipoPrograma;
+use App\Models\Usuario;
 use App\Services\AuditLogger;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class LogViewerController extends Controller
 {
-    /**
-     * Definición de metadatos de las categorías conocidas del sistema
-     */
+
     protected array $categoriesMeta = [
         'auth' => [
             'name' => 'Autenticación y Seguridad',
@@ -73,18 +87,12 @@ class LogViewerController extends Controller
         ],
     ];
 
-    /**
-     * Valida y sanitiza el nombre de la carpeta para prevenir Directory Traversal
-     */
     protected function sanitizeFolder(string $folder): string
     {
         $clean = preg_replace('/[^a-zA-Z0-9_\-]/', '', $folder);
         return empty($clean) ? 'api' : $clean;
     }
 
-    /**
-     * Valida y sanitiza el nombre del archivo
-     */
     protected function sanitizeFile(string $file): string
     {
         $file = basename($file);
@@ -92,9 +100,6 @@ class LogViewerController extends Controller
         return (str_ends_with($clean, '.log') || str_contains($clean, '.log.')) ? $clean : 'laravel.log';
     }
 
-    /**
-     * Resuelve la ruta física del archivo de log
-     */
     protected function resolveLogPath(string $folder, string $file): ?string
     {
         $folder = $this->sanitizeFolder($folder);
@@ -105,7 +110,6 @@ class LogViewerController extends Controller
             return $path;
         }
 
-        // Fallback especial para Quarkus si corre fuera de storage/logs
         if ($folder === 'quarkus') {
             $quarkusPaths = [
                 base_path("../quarkus/logs/{$file}"),
@@ -122,9 +126,6 @@ class LogViewerController extends Controller
         return null;
     }
 
-    /**
-     * Formatea tamaño en bytes a representación legible
-     */
     protected function formatBytes(int $bytes): string
     {
         if ($bytes >= 1048576) {
@@ -135,16 +136,11 @@ class LogViewerController extends Controller
         return $bytes . ' B';
     }
 
-    /**
-     * GET /api/v1/logs/folders
-     * Lista todas las carpetas/categorías de logs con metadatos
-     */
     public function folders()
     {
         $baseLogsDir = storage_path('logs');
         $folders = [];
 
-        // Asegurar que las carpetas base existan
         foreach (array_keys($this->categoriesMeta) as $folderKey) {
             $dir = "{$baseLogsDir}/{$folderKey}";
             if (!File::isDirectory($dir)) {
@@ -152,7 +148,6 @@ class LogViewerController extends Controller
             }
         }
 
-        // Escanear todas las carpetas dentro de storage/logs
         $directories = File::directories($baseLogsDir);
 
         foreach ($directories as $dirPath) {
@@ -175,7 +170,6 @@ class LogViewerController extends Controller
                 }
             }
 
-            // Fallback para quarkus si storage está vacío
             if ($folderName === 'quarkus' && count($logFiles) === 0) {
                 $altDir = base_path('../quarkus/logs');
                 $altTarget = base_path('../quarkus/target');
@@ -227,7 +221,6 @@ class LogViewerController extends Controller
             ];
         }
 
-        // Ordenar con prioridad: backend (auth, academico, cajas, almacen, api), luego frontend, luego quarkus
         $order = ['auth', 'academico', 'cajas', 'almacen', 'api', 'frontend', 'quarkus'];
         usort($folders, function ($a, $b) use ($order) {
             $idxA = array_search($a['id'], $order);
@@ -244,10 +237,6 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * GET /api/v1/logs/files?folder={folder}
-     * Lista los archivos .log dentro de una carpeta específica
-     */
     public function files(Request $request)
     {
         $folder = $this->sanitizeFolder($request->query('folder', 'auth'));
@@ -259,7 +248,6 @@ class LogViewerController extends Controller
 
         $files = File::files($dir);
 
-        // Fallback especial para Quarkus
         if ($folder === 'quarkus' && count($files) === 0) {
             $altQuarkus = base_path('../quarkus/logs');
             if (File::isDirectory($altQuarkus)) {
@@ -292,7 +280,6 @@ class LogViewerController extends Controller
             ];
         }
 
-        // Ordenar archivos por fecha de modificación descendente
         usort($logFiles, fn($a, $b) => strcmp($b['updated_at'], $a['updated_at']));
 
         return response()->json([
@@ -303,10 +290,6 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * GET /api/v1/logs/entries?folder={folder}&file={file}&level={level}&search={search}&page={page}&per_page={per_page}
-     * Lee y parsea un archivo de log línea por línea con soporte para múltiples formatos
-     */
     public function entries(Request $request)
     {
         $folder = $this->sanitizeFolder($request->query('folder', 'auth'));
@@ -316,7 +299,6 @@ class LogViewerController extends Controller
         $page = max(1, (int) $request->query('page', 1));
         $perPage = max(10, min(200, (int) $request->query('per_page', 50)));
 
-        // Si no se proporcionó archivo, buscar el más reciente de la carpeta
         if (empty($requestedFile)) {
             $dir = storage_path("logs/{$folder}");
             $files = File::isDirectory($dir) ? File::files($dir) : [];
@@ -351,9 +333,6 @@ class LogViewerController extends Controller
             ]);
         }
 
-        $rawLines = @file($filePath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-
-        $parsedEntries = [];
         $counters = [
             'ALL' => 0,
             'INFO' => 0,
@@ -364,36 +343,12 @@ class LogViewerController extends Controller
             'AUDIT' => 0,
         ];
 
+        $filtered = [];
+        $searchLower = $searchQuery !== '' ? mb_strtolower($searchQuery) : '';
         $currentEntry = null;
         $entryIndex = 1;
 
-        foreach ($rawLines as $line) {
-            $trimmed = trim($line);
-            if ($trimmed === '') continue;
-
-            $entry = $this->parseLogLine($trimmed, $entryIndex);
-
-            if ($entry !== null) {
-                if ($currentEntry !== null) {
-                    $parsedEntries[] = $currentEntry;
-                }
-                $currentEntry = $entry;
-                $entryIndex++;
-            } elseif ($currentEntry !== null) {
-                // Línea de continuación (stacktrace, detalles multilínea, etc.)
-                if (empty($currentEntry['stacktrace'])) {
-                    $currentEntry['stacktrace'] = [];
-                }
-                $currentEntry['stacktrace'][] = $trimmed;
-            }
-        }
-
-        if ($currentEntry !== null) {
-            $parsedEntries[] = $currentEntry;
-        }
-
-        // Calcular contadores por nivel antes del filtro de nivel/búsqueda
-        foreach ($parsedEntries as $item) {
+        $flushEntry = function (array $item) use (&$counters, &$filtered, $filterLevel, $searchLower) {
             $counters['ALL']++;
             $lvl = $item['level'];
             if (isset($counters[$lvl])) {
@@ -401,35 +356,82 @@ class LogViewerController extends Controller
             } else {
                 $counters[$lvl] = 1;
             }
-        }
 
-        // Aplicar filtros
-        $filtered = array_filter($parsedEntries, function ($item) use ($filterLevel, $searchQuery) {
-            if ($filterLevel !== 'ALL' && $item['level'] !== $filterLevel) {
-                return false;
+            if ($filterLevel !== 'ALL' && $lvl !== $filterLevel) {
+                return;
             }
 
-            if ($searchQuery !== '') {
-                $searchLower = mb_strtolower($searchQuery);
-                $match = str_contains(mb_strtolower($item['action'] ?? ''), $searchLower)
+            if ($searchLower !== '') {
+                $match = str_contains(mb_strtolower($item['raw']), $searchLower)
+                    || str_contains(mb_strtolower($item['action'] ?? ''), $searchLower)
                     || str_contains(mb_strtolower($item['message'] ?? ''), $searchLower)
                     || str_contains(mb_strtolower($item['user'] ?? ''), $searchLower)
-                    || str_contains(mb_strtolower($item['ip'] ?? ''), $searchLower)
-                    || str_contains(mb_strtolower(json_encode($item['context'] ?? '')), $searchLower)
-                    || str_contains(mb_strtolower($item['raw']), $searchLower);
+                    || str_contains(mb_strtolower($item['ip'] ?? ''), $searchLower);
 
-                if (!$match) return false;
+                if (!$match && !empty($item['stacktrace'])) {
+                    $match = str_contains(mb_strtolower(implode("\n", $item['stacktrace'])), $searchLower);
+                }
+
+                if (!$match) {
+                    return;
+                }
             }
 
-            return true;
-        });
+            $filtered[] = $item;
+        };
 
-        // Ordenar: logs más recientes primero
-        $filtered = array_reverse(array_values($filtered));
+        $handle = @fopen($filePath, 'r');
+        if ($handle !== false) {
+            while (($line = fgets($handle)) !== false) {
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+
+                $entry = $this->parseLogLine($trimmed, $entryIndex, false);
+
+                if ($entry !== null) {
+                    if ($currentEntry !== null) {
+                        $flushEntry($currentEntry);
+                    }
+                    $currentEntry = $entry;
+                    $entryIndex++;
+                } elseif ($currentEntry !== null) {
+
+                    if (empty($currentEntry['stacktrace'])) {
+                        $currentEntry['stacktrace'] = [];
+                    }
+                    $currentEntry['stacktrace'][] = $trimmed;
+                }
+            }
+            fclose($handle);
+        }
+
+        if ($currentEntry !== null) {
+            $flushEntry($currentEntry);
+        }
+
+        $filtered = array_reverse($filtered);
 
         $totalFiltered = count($filtered);
         $offset = ($page - 1) * $perPage;
-        $pagedEntries = array_slice($filtered, $offset, $perPage);
+        $pagedRaw = array_slice($filtered, $offset, $perPage);
+
+        $pagedEntries = array_map(function ($item) {
+            if (!empty($item['_raw_context'])) {
+                $decoded = json_decode($item['_raw_context'], true);
+                if (json_last_error() === JSON_ERROR_NONE) {
+                    $item['context'] = $decoded;
+                    if ($item['format'] === 'audit_system' && is_array($decoded)) {
+                        $item['message'] = $item['action'] . ' (' . count($decoded) . ' parámetros)';
+                    }
+                } elseif ($item['format'] === 'audit_system') {
+                    $item['context'] = $item['_raw_context'];
+                }
+            }
+            unset($item['_raw_context']);
+            return $item;
+        }, $pagedRaw);
 
         return response()->json([
             'status' => 'success',
@@ -438,28 +440,23 @@ class LogViewerController extends Controller
             'page' => $page,
             'per_page' => $perPage,
             'total_pages' => ceil($totalFiltered / $perPage),
-            'total_entries' => count($parsedEntries),
+            'total_entries' => $counters['ALL'],
             'filtered_entries' => $totalFiltered,
             'counters' => $counters,
             'entries' => $pagedEntries,
         ]);
     }
 
-    /**
-     * Parsea una línea de registro identificando los formatos AuditLogger, Monolog o Quarkus
-     */
-    protected function parseLogLine(string $line, int $id): ?array
+    protected function parseLogLine(string $line, int $id, bool $decodeContext = true): ?array
     {
-        // -------------------------------------------------------------
-        // Formato 1: AuditLogger del Sistema EIE
-        // [2026-11-17T09:24:40-04:00] DEBUG: LOGIN_ATTEMPT | User: GUEST | IP: 172.18.0.1 | Context: {...}
-        // -------------------------------------------------------------
+
         $patternAudit = '/^\[(?<date>[^\]]+)\]\s+(?<level>[A-Z]+):\s+(?<action>[^|]+)\s+\|\s+User:\s+(?<user>[^|]+)\s+\|\s+IP:\s+(?<ip>[^|]+)(?:\s+\|\s+Context:\s+(?<context>.*))?$/u';
         if (preg_match($patternAudit, $line, $m)) {
             $context = null;
-            if (!empty($m['context'])) {
-                $decoded = json_decode($m['context'], true);
-                $context = (json_last_error() === JSON_ERROR_NONE) ? $decoded : $m['context'];
+            $rawContext = !empty($m['context']) ? $m['context'] : null;
+            if ($decodeContext && $rawContext !== null) {
+                $decoded = json_decode($rawContext, true);
+                $context = (json_last_error() === JSON_ERROR_NONE) ? $decoded : $rawContext;
             }
 
             $action = trim($m['action']);
@@ -474,27 +471,29 @@ class LogViewerController extends Controller
                 'user' => trim($m['user']),
                 'ip' => trim($m['ip']),
                 'context' => $context,
+                '_raw_context' => $decodeContext ? null : $rawContext,
                 'message' => $action . (is_array($context) ? ' (' . count($context) . ' parámetros)' : ''),
                 'stacktrace' => null,
                 'raw' => $line,
             ];
         }
 
-        // -------------------------------------------------------------
-        // Formato 2: Monolog / Laravel Estándar
-        // [2026-11-19 00:22:31] local.ERROR: SQLSTATE[23505]... {"exception":"..."}
-        // -------------------------------------------------------------
         $patternMonolog = '/^\[(?<date>\d{4}-\d{2}-\d{2}[^\]]*)\]\s+(?:[a-zA-Z0-9_\-]+\.)?(?<level>[A-Z]+):\s+(?<message>.*)$/u';
         if (preg_match($patternMonolog, $line, $m)) {
             $level = strtoupper(trim($m['level']));
             $msg = trim($m['message']);
 
-            // Extraer JSON al final si existe
             $context = null;
+            $rawContext = null;
             if (preg_match('/^(?<text>.*?)\s*(?<json>\{.*\})$/us', $msg, $jm)) {
-                $decoded = json_decode($jm['json'], true);
-                if (json_last_error() === JSON_ERROR_NONE) {
-                    $context = $decoded;
+                $rawContext = $jm['json'];
+                if ($decodeContext) {
+                    $decoded = json_decode($rawContext, true);
+                    if (json_last_error() === JSON_ERROR_NONE) {
+                        $context = $decoded;
+                        $msg = trim($jm['text']);
+                    }
+                } else {
                     $msg = trim($jm['text']);
                 }
             }
@@ -508,16 +507,13 @@ class LogViewerController extends Controller
                 'user' => 'SISTEMA',
                 'ip' => '127.0.0.1',
                 'context' => $context,
+                '_raw_context' => $decodeContext ? null : $rawContext,
                 'message' => $msg,
                 'stacktrace' => null,
                 'raw' => $line,
             ];
         }
 
-        // -------------------------------------------------------------
-        // Formato 3: Quarkus / Log4j / JBoss Logging
-        // 2026-11-15 19:27:43,477 INFO  [io.quarkus] (main) service-analytics-quarkus started...
-        // -------------------------------------------------------------
         $patternQuarkus = '/^(?<date>\d{4}-\d{2}-\d{2}\s+[\d:,]+)\s+(?<level>[A-Z]+)\s+\[(?<logger>[^\]]+)\]\s+(?:\((?<thread>[^\)]+)\)\s+)?(?<message>.*)$/u';
         if (preg_match($patternQuarkus, $line, $m)) {
             $level = strtoupper(trim($m['level']));
@@ -545,10 +541,6 @@ class LogViewerController extends Controller
         return null;
     }
 
-    /**
-     * POST /api/v1/logs/frontend
-     * Recibe logs originados en el cliente Next.js y los almacena en storage/logs/frontend/
-     */
     public function frontendLog(Request $request)
     {
         $validated = $request->validate([
@@ -563,7 +555,6 @@ class LogViewerController extends Controller
         $context = $validated['context'] ?? [];
         $userId = $validated['userId'] ?? null;
 
-        // Añadir metadata de cliente
         $context['_client'] = [
             'user_agent' => $request->userAgent(),
             'url' => $request->header('referer'),
@@ -579,10 +570,6 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * POST /api/v1/logs/quarkus
-     * Recibe logs del microservicio Quarkus
-     */
     public function quarkusLog(Request $request)
     {
         $validated = $request->validate([
@@ -606,15 +593,10 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * POST /api/v1/logs/test
-     * Genera una batería de logs de prueba representativos para cada componente y nivel
-     */
     public function testLogs(Request $request)
     {
         $now = Carbon::now();
 
-        // 1. Logs de Backend (Auth, Academico, Cajas, Almacen, API)
         AuditLogger::auth(AuditLogger::LEVEL_INFO, 'LOGIN_SUCCESS', [
             'email' => 'admin@ejercito.mil.bo',
             'rol' => 'ADMIN',
@@ -680,7 +662,6 @@ class LogViewerController extends Controller
             'tiempo_respuesta_ms' => 42.1,
         ], 1);
 
-        // 2. Logs de Frontend (Next.js)
         AuditLogger::frontend(AuditLogger::LEVEL_INFO, 'UI_NAVIGATION_PAGE_VIEW', [
             'ruta' => '/logs',
             'componente' => 'LogViewerPage',
@@ -700,7 +681,6 @@ class LogViewerController extends Controller
             'error' => 'Timeout excedido esperando respuesta del servidor',
         ], 1);
 
-        // 3. Logs de Quarkus (Microservicio reactivo)
         AuditLogger::quarkus(AuditLogger::LEVEL_INFO, 'QUARKUS_ANALYTICS_PREDICCION_CALCULADA', [
             'servicio' => 'PrediccionRendimientoService',
             'estudiante_id' => 11,
@@ -742,10 +722,6 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * GET /api/v1/logs/download?folder={folder}&file={file}
-     * Descarga directa del archivo de log
-     */
     public function download(Request $request)
     {
         $folder = $this->sanitizeFolder($request->query('folder', 'auth'));
@@ -762,10 +738,6 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * DELETE /api/v1/logs/clear
-     * Limpia un archivo de registro manteniendo constancia militar de la purga
-     */
     public function clear(Request $request)
     {
         $validated = $request->validate([
@@ -801,6 +773,477 @@ class LogViewerController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => "El archivo {$file} fue reinicializado con constancia de auditoría militar.",
+        ]);
+    }
+
+    public function bajasRegistros(Request $request): JsonResponse
+    {
+        $modulo = strtolower(trim((string) $request->query('modulo', 'todos')));
+        $search = mb_strtolower(trim((string) $request->query('search', '')));
+
+        $auditResponsables = LogAuditoria::query()
+            ->with('usuario:id_usuario,nombre_usuario')
+            ->whereIn('accion_log', [
+                'ESTUDIANTE_BAJA_LOGICA',
+                'DOCENTE_ESTADO_CAMBIADO',
+                'PARALELO_BAJA_LOGICA',
+                'CATALOGO_BAJA_LOGICA',
+                'ESTRUCTURA_BAJA_LOGICA',
+                'ALMACEN_BAJA_LOGICA',
+                'PERSONAL_BAJA_LOGICA',
+            ])
+            ->orderByDesc('created_at')
+            ->limit(500)
+            ->get()
+            ->groupBy(fn($l) => ($l->tabla_afectada_log ?? '') . ':' . ($l->registro_id_log ?? ''))
+            ->map(fn($group) => $group->first()?->usuario?->nombre_usuario ?? 'Administrador SACA');
+
+        $resolveResp = fn(string $tabla, int $id): string => $auditResponsables->get("{$tabla}:{$id}", 'Administrador / Sistema');
+
+        $registros = collect();
+
+        if ($modulo === 'todos' || $modulo === 'estudiantes') {
+            Estudiante::onlyTrashed()
+                ->with('militar:id_estudiante,grado_militar,unidad_militar')
+                ->orderByDesc('deleted_at')
+                ->get()
+                ->each(function ($e) use (&$registros, $resolveResp) {
+                    $detalle = $e->tipo_estudiante === 'Militar' && $e->militar
+                        ? "Militar • {$e->militar->grado_militar} • {$e->militar->unidad_militar}"
+                        : ($e->tipo_estudiante ?? 'Civil');
+                    $registros->push([
+                        'id' => $e->id_estudiante,
+                        'modulo' => 'estudiantes',
+                        'submodulo' => 'estudiantes',
+                        'modulo_label' => 'Estudiantes',
+                        'nombre' => "{$e->nombre_estudiante} {$e->apellido_estudiante}",
+                        'identificador' => "CI: {$e->ci_estudiante}",
+                        'detalle' => $detalle,
+                        'fecha_baja' => $e->deleted_at?->toDateTimeString() ?? $e->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('estudiante', $e->id_estudiante),
+                    ]);
+                });
+        }
+
+        if ($modulo === 'todos' || $modulo === 'docentes') {
+            Docente::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_docente', 'Inactivo'))
+                ->with('idiomas:idioma.id_idioma,idioma.nombre_idioma')
+                ->orderByDesc('updated_at')
+                ->get()
+                ->each(function ($d) use (&$registros, $resolveResp) {
+                    $idiomas = $d->idiomas->pluck('nombre_idioma')->implode(', ') ?: 'Sin idioma asignado';
+                    $registros->push([
+                        'id' => $d->id_docente,
+                        'modulo' => 'docentes',
+                        'submodulo' => 'docentes',
+                        'modulo_label' => 'Docentes',
+                        'nombre' => "{$d->nombre_docente} {$d->apellido_docente}",
+                        'identificador' => "CI: {$d->ci_docente}",
+                        'detalle' => "Idiomas: {$idiomas}",
+                        'fecha_baja' => $d->deleted_at?->toDateTimeString() ?? $d->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('docente', $d->id_docente),
+                    ]);
+                });
+        }
+
+        if ($modulo === 'todos' || $modulo === 'paralelos') {
+            Paralelo::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhereIn('estado_paralelo', ['Inactivo', 'Cancelado']))
+                ->with([
+                    'nivel:id_nivel,id_programa,nombre_nivel',
+                    'nivel.programa:id_programa,id_idioma,nombre_programa',
+                    'nivel.programa.idioma:id_idioma,nombre_idioma',
+                ])
+                ->orderByDesc('updated_at')
+                ->get()
+                ->each(function ($p) use (&$registros, $resolveResp) {
+                    $idioma = $p->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma';
+                    $nivel = $p->nivel?->nombre_nivel ?? 'Nivel';
+                    $registros->push([
+                        'id' => $p->id_paralelo,
+                        'modulo' => 'paralelos',
+                        'submodulo' => 'paralelos',
+                        'modulo_label' => 'Paralelos',
+                        'nombre' => $p->codigo_paralelo,
+                        'identificador' => "Estado: {$p->estado_paralelo}",
+                        'detalle' => "{$idioma} • {$nivel}",
+                        'fecha_baja' => $p->deleted_at?->toDateTimeString() ?? $p->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('paralelo', $p->id_paralelo),
+                    ]);
+                });
+        }
+
+        if ($modulo === 'todos' || $modulo === 'catalogos') {
+            Idioma::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_idioma', 'Inactivo'))
+                ->get()
+                ->each(function ($i) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $i->id_idioma,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'idiomas',
+                        'modulo_label' => 'Catálogos / Idiomas',
+                        'nombre' => $i->nombre_idioma,
+                        'identificador' => "Idioma #{$i->id_idioma}",
+                        'detalle' => 'Idioma ofertado',
+                        'fecha_baja' => $i->deleted_at?->toDateTimeString() ?? $i->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('idioma', $i->id_idioma),
+                    ]);
+                });
+
+            Aula::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_aula', 'Inactivo'))
+                ->get()
+                ->each(function ($a) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $a->id_aula,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'aulas',
+                        'modulo_label' => 'Catálogos / Aulas',
+                        'nombre' => $a->nombre_aula,
+                        'identificador' => "Aula #{$a->id_aula}",
+                        'detalle' => "Aforo: {$a->capacidad_aula} plazas",
+                        'fecha_baja' => $a->deleted_at?->toDateTimeString() ?? $a->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('aula', $a->id_aula),
+                    ]);
+                });
+
+            Horario::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_horario', 'Inactivo'))
+                ->get()
+                ->each(function ($h) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $h->id_horario,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'horarios',
+                        'modulo_label' => 'Catálogos / Horarios',
+                        'nombre' => "{$h->hora_inicio_horario} — {$h->hora_fin_horario}",
+                        'identificador' => "Horario #{$h->id_horario}",
+                        'detalle' => 'Franja horaria',
+                        'fecha_baja' => $h->deleted_at?->toDateTimeString() ?? $h->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('horario', $h->id_horario),
+                    ]);
+                });
+
+            TipoPrograma::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_tipo_programa', 'Inactivo'))
+                ->get()
+                ->each(function ($tp) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $tp->id_tipo_programa,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'tipos-programa',
+                        'modulo_label' => 'Catálogos / Tipos Programa',
+                        'nombre' => $tp->nombre_tipo_programa,
+                        'identificador' => "Tipo Programa #{$tp->id_tipo_programa}",
+                        'detalle' => 'Modalidad curricular',
+                        'fecha_baja' => $tp->deleted_at?->toDateTimeString() ?? $tp->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('tipo_programa', $tp->id_tipo_programa),
+                    ]);
+                });
+
+            TipoPago::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_tipo_pago', 'Inactivo'))
+                ->get()
+                ->each(function ($tp) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $tp->id_tipo_pago,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'tipos-pago',
+                        'modulo_label' => 'Catálogos / Tipos Pago',
+                        'nombre' => $tp->nombre_tipo_pago,
+                        'identificador' => "Concepto #{$tp->id_tipo_pago}",
+                        'detalle' => 'Concepto arancelario',
+                        'fecha_baja' => $tp->deleted_at?->toDateTimeString() ?? $tp->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('tipo_pago', $tp->id_tipo_pago),
+                    ]);
+                });
+
+            Programa::onlyTrashed()
+                ->with(['idioma' => fn($q) => $q->withTrashed()])
+                ->get()
+                ->each(function ($prog) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $prog->id_programa,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'programas',
+                        'modulo_label' => 'Estructura / Programas',
+                        'nombre' => $prog->nombre_programa,
+                        'identificador' => "Programa #{$prog->id_programa}",
+                        'detalle' => 'Idioma: ' . ($prog->idioma?->nombre_idioma ?? 'N/A'),
+                        'fecha_baja' => $prog->deleted_at?->toDateTimeString() ?? $prog->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('programa', $prog->id_programa),
+                    ]);
+                });
+
+            Nivel::onlyTrashed()
+                ->with(['programa' => fn($q) => $q->withTrashed()])
+                ->get()
+                ->each(function ($niv) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $niv->id_nivel,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'niveles',
+                        'modulo_label' => 'Estructura / Niveles',
+                        'nombre' => "Nivel {$niv->numero_nivel}: {$niv->nombre_nivel}",
+                        'identificador' => "Nivel #{$niv->id_nivel}",
+                        'detalle' => 'Programa: ' . ($niv->programa?->nombre_programa ?? 'N/A'),
+                        'fecha_baja' => $niv->deleted_at?->toDateTimeString() ?? $niv->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('nivel', $niv->id_nivel),
+                    ]);
+                });
+
+            Libro::onlyTrashed()
+                ->with(['nivel' => fn($q) => $q->withTrashed()])
+                ->get()
+                ->each(function ($lib) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $lib->id_libro,
+                        'modulo' => 'catalogos',
+                        'submodulo' => 'libros',
+                        'modulo_label' => 'Estructura / Libros',
+                        'nombre' => $lib->nombre_libro,
+                        'identificador' => "Libro N° {$lib->numero_libro}",
+                        'detalle' => 'Nivel: ' . ($lib->nivel?->nombre_nivel ?? 'N/A'),
+                        'fecha_baja' => $lib->deleted_at?->toDateTimeString() ?? $lib->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('libro', $lib->id_libro),
+                    ]);
+                });
+        }
+
+        if ($modulo === 'todos' || $modulo === 'almacen') {
+            AlmacenLibro::withTrashed()
+                ->where(fn($q) => $q->whereNotNull('deleted_at')->orWhere('estado_almacen', 'Inactivo'))
+                ->with(['libro' => fn($q) => $q->withTrashed()])
+                ->get()
+                ->each(function ($alm) use (&$registros, $resolveResp) {
+                    $registros->push([
+                        'id' => $alm->id_almacen_libro,
+                        'modulo' => 'almacen',
+                        'submodulo' => 'almacen',
+                        'modulo_label' => 'Almacén / Inventario',
+                        'nombre' => $alm->libro?->nombre_libro ?? "Ítem Almacén #{$alm->id_almacen_libro}",
+                        'identificador' => "Stock: {$alm->stock_actual_almacen} unids.",
+                        'detalle' => "ROP: {$alm->punto_reorden_almacen} • Mín: {$alm->stock_minimo_almacen}",
+                        'fecha_baja' => $alm->deleted_at?->toDateTimeString() ?? $alm->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('almacen_libro', $alm->id_almacen_libro),
+                    ]);
+                });
+        }
+
+        if ($modulo === 'todos' || $modulo === 'usuarios') {
+            PersonalAdministrativo::onlyTrashed()
+                ->orderByDesc('deleted_at')
+                ->get()
+                ->each(function ($p) use (&$registros, $resolveResp) {
+                    $nombreCompleto = trim(($p->grado_cargo ? "{$p->grado_cargo} " : '') . "{$p->nombres} {$p->apellidos}");
+                    $rolLabel = match ($p->rol) {
+                        'administrador' => 'Administrador',
+                        'jefe_academico' => 'Jefe Académico',
+                        'cajero' => 'Cajero',
+                        'almacenero' => 'Almacenero',
+                        default => ucfirst($p->rol),
+                    };
+                    $registros->push([
+                        'id' => $p->id,
+                        'modulo' => 'usuarios',
+                        'submodulo' => 'usuarios',
+                        'modulo_label' => 'Personal / Usuarios',
+                        'nombre' => $nombreCompleto,
+                        'identificador' => "{$rolLabel} • CI: {$p->ci}",
+                        'detalle' => $p->area_asignada ?? 'Sin área asignada',
+                        'fecha_baja' => $p->deleted_at?->toDateTimeString() ?? $p->updated_at?->toDateTimeString(),
+                        'usuario_responsable' => $resolveResp('personal_administrativo', $p->id),
+                    ]);
+                });
+        }
+
+        if ($search !== '') {
+            $registros = $registros->filter(function ($item) use ($search) {
+                return str_contains(mb_strtolower($item['nombre'] ?? ''), $search)
+                    || str_contains(mb_strtolower($item['identificador'] ?? ''), $search)
+                    || str_contains(mb_strtolower($item['detalle'] ?? ''), $search)
+                    || str_contains(mb_strtolower($item['modulo_label'] ?? ''), $search);
+            });
+        }
+
+        $ordenados = $registros->sortByDesc('fecha_baja')->values();
+
+        return response()->json([
+            'status' => 'success',
+            'modulo' => $modulo,
+            'total' => $ordenados->count(),
+            'registros' => $ordenados,
+        ]);
+    }
+
+    public function restaurarRegistro(Request $request, string $modulo, int $id): JsonResponse
+    {
+        $clave = strtolower(trim($request->input('submodulo', $modulo)));
+        $nombre = "Registro #{$id}";
+        $tabla = $clave;
+
+        switch ($clave) {
+            case 'estudiantes':
+            case 'estudiante':
+                $item = Estudiante::withTrashed()->findOrFail($id);
+                $item->restore();
+                $nombre = "{$item->nombre_estudiante} {$item->apellido_estudiante}";
+                $tabla = 'estudiante';
+                break;
+
+            case 'docentes':
+            case 'docente':
+                $item = Docente::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_docente' => 'Activo']);
+                $nombre = "{$item->nombre_docente} {$item->apellido_docente}";
+                $tabla = 'docente';
+                break;
+
+            case 'paralelos':
+            case 'paralelo':
+                $item = Paralelo::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_paralelo' => 'Abierto']);
+                $nombre = $item->codigo_paralelo;
+                $tabla = 'paralelo';
+                break;
+
+            case 'idiomas':
+            case 'idioma':
+                $item = Idioma::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_idioma' => 'Activo']);
+                $nombre = $item->nombre_idioma;
+                $tabla = 'idioma';
+                break;
+
+            case 'aulas':
+            case 'aula':
+                $item = Aula::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_aula' => 'Activo']);
+                $nombre = $item->nombre_aula;
+                $tabla = 'aula';
+                break;
+
+            case 'horarios':
+            case 'horario':
+                $item = Horario::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_horario' => 'Activo']);
+                $nombre = "{$item->hora_inicio_horario} - {$item->hora_fin_horario}";
+                $tabla = 'horario';
+                break;
+
+            case 'tipos-programa':
+            case 'tipo_programa':
+                $item = TipoPrograma::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_tipo_programa' => 'Activo']);
+                $nombre = $item->nombre_tipo_programa;
+                $tabla = 'tipo_programa';
+                break;
+
+            case 'tipos-pago':
+            case 'tipo_pago':
+                $item = TipoPago::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_tipo_pago' => 'Activo']);
+                $nombre = $item->nombre_tipo_pago;
+                $tabla = 'tipo_pago';
+                break;
+
+            case 'programas':
+            case 'programa':
+                $item = Programa::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_programa' => 'Activo']);
+                $nombre = $item->nombre_programa;
+                $tabla = 'programa';
+                break;
+
+            case 'niveles':
+            case 'nivel':
+                $item = Nivel::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_nivel' => 'Activo']);
+                $nombre = $item->nombre_nivel;
+                $tabla = 'nivel';
+                break;
+
+            case 'libros':
+            case 'libro':
+                $item = Libro::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_libro' => 'Activo']);
+                $nombre = $item->nombre_libro;
+                $tabla = 'libro';
+                break;
+
+            case 'almacen':
+            case 'almacen_libro':
+                $item = AlmacenLibro::withTrashed()->with(['libro' => fn($q) => $q->withTrashed()])->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado_almacen' => 'Activo']);
+                $nombre = $item->libro?->nombre_libro ?? "Ítem Almacén #{$id}";
+                $tabla = 'almacen_libro';
+                break;
+
+            case 'usuarios':
+            case 'usuario':
+                $item = PersonalAdministrativo::withTrashed()->findOrFail($id);
+                if ($item->trashed()) {
+                    $item->restore();
+                }
+                $item->update(['estado' => 'activo']);
+                if ($item->usuario_id) {
+                    Usuario::where('id_usuario', $item->usuario_id)->update(['estado_usuario' => 'Activo']);
+                }
+                $nombre = trim(($item->grado_cargo ? "{$item->grado_cargo} " : '') . "{$item->nombres} {$item->apellidos}");
+                $tabla = 'personal_administrativo';
+                break;
+
+            default:
+                return response()->json([
+                    'status' => 'error',
+                    'error' => "Módulo '{$clave}' no soportado para reactivación.",
+                ], 422);
+        }
+
+        AuditLogger::academico(AuditLogger::LEVEL_INFO, 'REGISTRO_REACTIVADO', [
+            'modulo' => $clave,
+            'id' => $id,
+            'nombre' => $nombre,
+        ], null, $tabla, $id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Registro '{$nombre}' reactivado exitosamente en el sistema operativo.",
         ]);
     }
 }

@@ -15,14 +15,110 @@ use Illuminate\Support\Facades\DB;
 
 class CalificacionController extends Controller
 {
+
+    public static function obtenerMejoresPorIdioma(?int $idIdioma = null, ?array $paraleloIds = null): array
+    {
+        $query = DB::table('evaluacion_libro')
+            ->join('inscripcion_libro', 'evaluacion_libro.id_inscripcion_libro', '=', 'inscripcion_libro.id_inscripcion_libro')
+            ->join('inscripcion', 'inscripcion_libro.id_inscripcion', '=', 'inscripcion.id_inscripcion')
+            ->join('estudiante', 'inscripcion.id_estudiante', '=', 'estudiante.id_estudiante')
+            ->join('paralelo', 'inscripcion.id_paralelo', '=', 'paralelo.id_paralelo')
+            ->join('nivel', 'paralelo.id_nivel', '=', 'nivel.id_nivel')
+            ->join('programa', 'nivel.id_programa', '=', 'programa.id_programa')
+            ->join('idioma', 'programa.id_idioma', '=', 'idioma.id_idioma')
+            ->leftJoin('estudiante_militar', 'estudiante.id_estudiante', '=', 'estudiante_militar.id_estudiante')
+            ->whereNull('estudiante.deleted_at')
+            ->whereNull('paralelo.deleted_at')
+            ->whereNull('idioma.deleted_at')
+            ->where('idioma.estado_idioma', 'Activo')
+            ->whereIn('paralelo.estado_paralelo', ['Planificado', 'Abierto', 'En curso'])
+            ->whereIn('inscripcion.estado_inscripcion', ['Activa', 'En curso'])
+            ->whereNotNull('evaluacion_libro.nota_final_libro');
+
+        if ($idIdioma) {
+            $query->where('idioma.id_idioma', $idIdioma);
+        }
+
+        if ($paraleloIds !== null) {
+            if (empty($paraleloIds)) {
+                return ['cuadro_honor' => [], 'por_estudiante' => []];
+            }
+            $query->whereIn('paralelo.id_paralelo', $paraleloIds);
+        }
+
+        $rows = $query
+            ->groupBy(
+                'idioma.id_idioma',
+                'idioma.nombre_idioma',
+                'estudiante.id_estudiante',
+                'estudiante.codigo_eie',
+                'estudiante.nombre_estudiante',
+                'estudiante.apellido_estudiante',
+                'estudiante.ci_estudiante',
+                'estudiante.tipo_estudiante',
+                'estudiante_militar.grado_militar'
+            )
+            ->selectRaw('
+                idioma.id_idioma,
+                idioma.nombre_idioma,
+                estudiante.id_estudiante,
+                estudiante.codigo_eie,
+                estudiante.nombre_estudiante,
+                estudiante.apellido_estudiante,
+                estudiante.ci_estudiante,
+                estudiante.tipo_estudiante,
+                estudiante_militar.grado_militar,
+                ROUND(AVG(evaluacion_libro.nota_final_libro)::numeric, 2) as promedio
+            ')
+            ->havingRaw('AVG(evaluacion_libro.nota_final_libro) >= 71.0')
+            ->orderByDesc('promedio')
+            ->orderBy('estudiante.id_estudiante')
+            ->get();
+
+        $cuadroHonor = [];
+        $porEstudiante = [];
+        $idiomasVistos = [];
+
+        foreach ($rows as $row) {
+            $idmId = (int) $row->id_idioma;
+            if (isset($idiomasVistos[$idmId])) {
+                continue;
+            }
+            $idiomasVistos[$idmId] = true;
+
+            $idiomaUpper = mb_strtoupper($row->nombre_idioma, 'UTF-8');
+            $badge = "MEJOR PROMEDIO - {$idiomaUpper}";
+            $estId = (int) $row->id_estudiante;
+
+            $item = [
+                'id_idioma'       => $idmId,
+                'idioma'          => $row->nombre_idioma,
+                'id_estudiante'   => $estId,
+                'codigo_eie'      => $row->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
+                'nombre_completo' => "{$row->nombre_estudiante} {$row->apellido_estudiante}",
+                'ci'              => $row->ci_estudiante,
+                'tipo'            => $row->tipo_estudiante,
+                'grado_militar'   => $row->grado_militar,
+                'promedio'        => (float) $row->promedio,
+                'badge'           => $badge,
+            ];
+
+            $cuadroHonor[] = $item;
+            $porEstudiante[$estId][] = $item;
+        }
+
+        return [
+            'cuadro_honor'   => $cuadroHonor,
+            'por_estudiante' => $porEstudiante,
+        ];
+    }
+
     public function notasParalelo(Request $request, $idParalelo)
     {
-        $paralelo = Paralelo::with([
-            'nivel.libros',
-            'inscripciones.estudiante.militar',
-            'inscripciones.librosAvance.libro',
-            'inscripciones.librosAvance.evaluacion.docenteCalificador',
-        ])->findOrFail($idParalelo);
+        $paralelo = Paralelo::query()
+            ->select(['id_paralelo', 'id_nivel', 'codigo_paralelo'])
+            ->with('nivel:id_nivel,nombre_nivel')
+            ->findOrFail($idParalelo);
 
         if ($request->filled('id_docente')) {
             $idDoc = (int) $request->id_docente;
@@ -38,36 +134,61 @@ class CalificacionController extends Controller
             }
         }
 
-        $inscripcionesColeccion = $paralelo->inscripciones;
+        $inscripcionesQuery = \App\Models\Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
+            ->where('id_paralelo', $idParalelo)
+            ->with([
+                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar',
+                'librosAvance' => function ($q) {
+                    $q->select(['id_inscripcion_libro', 'id_inscripcion', 'id_libro', 'estado_libro'])
+                      ->orderBy('id_inscripcion_libro');
+                },
+                'librosAvance.libro:id_libro,nombre_libro,numero_libro',
+                'librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_examen_libro,nota_defensa_oral,nota_participacion_libro,nota_final_libro,id_docente_calificador',
+                'librosAvance.evaluacion.docenteCalificador:id_docente,nombre_docente,apellido_docente',
+            ]);
 
         if ($request->filled('id_estudiante')) {
-            $idEst = (int) $request->id_estudiante;
-            $inscripcionesColeccion = $inscripcionesColeccion->filter(function ($ins) use ($idEst) {
-                return (int) $ins->id_estudiante === $idEst;
-            });
+            $inscripcionesQuery->where('id_estudiante', (int) $request->id_estudiante);
         } elseif ($request->filled('email')) {
-            $email = strtolower(trim($request->email));
-            $inscripcionesColeccion = $inscripcionesColeccion->filter(function ($ins) use ($email) {
-                return strtolower($ins->estudiante?->email_estudiante ?? '') === $email;
+            $email = trim($request->email);
+            $inscripcionesQuery->whereHas('estudiante', function ($q) use ($email) {
+                $q->where('email_estudiante', 'ilike', $email);
             });
         }
 
-        $matriz = $inscripcionesColeccion->map(function ($ins) {
+        $inscripcionesColeccion = $inscripcionesQuery
+            ->orderBy('id_inscripcion')
+            ->get();
+
+        $mejoresData = self::obtenerMejoresPorIdioma();
+        $mejoresPorEstudiante = $mejoresData['por_estudiante'];
+
+        $matriz = $inscripcionesColeccion->filter(fn($ins) => $ins->estudiante !== null)->map(function ($ins) use ($mejoresPorEstudiante) {
+            $estId = (int) $ins->estudiante->id_estudiante;
+            $honores = $mejoresPorEstudiante[$estId] ?? [];
+            $honorPrincipal = $honores[0] ?? null;
+
             return [
                 'id_inscripcion' => $ins->id_inscripcion,
                 'estudiante' => [
-                    'id_estudiante' => $ins->estudiante->id_estudiante,
-                    'nombre_completo' => "{$ins->estudiante->nombre_estudiante} {$ins->estudiante->apellido_estudiante}",
-                    'ci' => $ins->estudiante->ci_estudiante,
-                    'tipo' => $ins->estudiante->tipo_estudiante,
-                    'grado_militar' => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,
+                    'id_estudiante'         => $estId,
+                    'nombre_completo'       => "{$ins->estudiante->nombre_estudiante} {$ins->estudiante->apellido_estudiante}",
+                    'ci'                    => $ins->estudiante->ci_estudiante,
+                    'tipo'                  => $ins->estudiante->tipo_estudiante,
+                    'grado_militar'         => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,
+                    'es_mejor_promedio'     => !empty($honores),
+                    'mejor_promedio_idioma' => $honorPrincipal['idioma'] ?? null,
+                    'mejor_promedio_badge'  => $honorPrincipal['badge'] ?? null,
+                    'honores'               => $honores,
                 ],
                 'libros_evaluados' => $ins->librosAvance->map(function ($libAvance) {
                     $eval = $libAvance->evaluacion;
                     return [
                         'id_inscripcion_libro' => $libAvance->id_inscripcion_libro,
-                        'libro' => $libAvance->libro->nombre_libro,
-                        'numero_libro' => $libAvance->libro->numero_libro,
+                        'libro' => $libAvance->libro?->nombre_libro ?? 'Sin libro',
+                        'numero_libro' => $libAvance->libro?->numero_libro ?? 0,
                         'estado_libro' => $libAvance->estado_libro,
                         'nota_examen' => $eval ? $eval->nota_examen_libro : null,
                         'nota_oral' => $eval ? $eval->nota_defensa_oral : null,
@@ -78,11 +199,11 @@ class CalificacionController extends Controller
                     ];
                 }),
             ];
-        });
+        })->values();
 
         return response()->json([
             'paralelo' => $paralelo->codigo_paralelo,
-            'nivel' => $paralelo->nivel->nombre_nivel,
+            'nivel' => $paralelo->nivel?->nombre_nivel ?? 'Nivel',
             'alumnos' => $matriz,
         ]);
     }
