@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Paralelo extends Model
 {
+    use SoftDeletes;
     protected $table = 'paralelo';
     protected $primaryKey = 'id_paralelo';
 
@@ -73,6 +75,10 @@ class Paralelo extends Model
 
     public function getInscritosCountAttribute(): int
     {
+        if (array_key_exists('inscritos_activos_count', $this->attributes)) {
+            return (int) $this->attributes['inscritos_activos_count'];
+        }
+
         return $this->inscripciones()->where('estado_inscripcion', 'Activa')->count();
     }
 

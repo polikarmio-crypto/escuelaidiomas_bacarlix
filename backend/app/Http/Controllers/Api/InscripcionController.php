@@ -16,12 +16,27 @@ class InscripcionController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Inscripcion::with([
-            'estudiante.militar',
-            'paralelo.nivel.programa.idioma',
-            'paralelo.aula',
-            'librosAvance.libro',
-        ]);
+        $query = Inscripcion::query()
+            ->whereHas('estudiante')
+            ->whereHas('paralelo')
+            ->select([
+                'id_inscripcion',
+                'id_estudiante',
+                'id_paralelo',
+                'fecha_inscripcion',
+                'estado_inscripcion',
+            ])
+            ->with([
+                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante,email_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                'paralelo:id_paralelo,id_nivel,id_aula,codigo_paralelo',
+                'paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                'paralelo.nivel.programa:id_programa,id_idioma,nombre_programa',
+                'paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                'paralelo.aula:id_aula,nombre_aula',
+                'librosAvance:id_inscripcion_libro,id_inscripcion,id_libro,estado_libro',
+                'librosAvance.libro:id_libro,numero_libro,nombre_libro',
+            ]);
 
         if ($request->filled('id_estudiante')) {
             $query->where('id_estudiante', $request->id_estudiante);
@@ -45,8 +60,12 @@ class InscripcionController extends Controller
             $query->where('id_paralelo', $request->id_paralelo);
         }
 
-        $perPage = (int) $request->get('per_page', 20);
-        $inscripciones = $query->latest('fecha_inscripcion')->paginate($perPage);
+        $perPage = min(max((int) $request->get('per_page', 20), 1), 200);
+
+        $inscripciones = $query
+            ->orderByDesc('fecha_inscripcion')
+            ->orderByDesc('id_inscripcion')
+            ->paginate($perPage);
 
         return response()->json($inscripciones);
     }
@@ -55,7 +74,12 @@ class InscripcionController extends Controller
     {
         $validated = $request->validate([
             'id_estudiante' => 'required|exists:estudiante,id_estudiante',
-            'id_paralelo' => 'required|exists:paralelo,id_paralelo',
+            'id_paralelo'   => 'required|exists:paralelo,id_paralelo',
+            'observaciones' => 'nullable|string|min:3|max:250',
+        ], [
+            'id_estudiante.required' => 'Debe seleccionar un estudiante activo.',
+            'id_paralelo.required'   => 'Debe seleccionar un paralelo disponible.',
+            'observaciones.max'      => 'Las observaciones no deben exceder 250 caracteres.',
         ]);
 
         return DB::transaction(function () use ($validated) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   GraduationCap,
   Shield,
@@ -23,17 +23,23 @@ import {
   ChevronLeft,
   ChevronRight,
   Wand2,
-  Check
+  Check,
+  Printer
 } from 'lucide-react';
-import { useAuthRole } from '@/context/AuthRoleContext';
-
-const PER_PAGE = 7;
+import { useAuthRole } from '@/context/SesionContext';
+import { useDynamicPagination } from '@/hooks/useDynamicPagination';
+import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
+import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
+import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
+import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 
 export default function DocentesPage() {
   const { esJefeAcademico, esAdmin, rolConfig } = useAuthRole();
   const puedeAdministrar = esJefeAcademico || esAdmin;
 
-  const [loading, setLoading] = useState(false);
+  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 44, minItems: 4, maxItems: 25 });
+
+  const [loading, setLoading] = useState(true);
   const [docentes, setDocentes] = useState<any[]>([]);
   const [alertasRotacion, setAlertasRotacion] = useState<any[]>([]);
   const [idiomasCatalogo, setIdiomasCatalogo] = useState<any[]>([]);
@@ -42,6 +48,8 @@ export default function DocentesPage() {
   const [busqueda, setBusqueda] = useState('');
   const [page, setPage] = useState(1);
   const [alerta, setAlerta] = useState<{ tipo: 'ok' | 'error'; mensaje: string } | null>(null);
+  const [modalReporte, setModalReporte] = useState(false);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
   const [modalDocente, setModalDocente] = useState(false);
   const [modoEdicion, setModoEdicion] = useState(false);
@@ -72,7 +80,9 @@ export default function DocentesPage() {
         setResultadoRotacionMasiva(data);
         setModalResultadoRotacion(true);
         mostrarMensaje('ok', data.message || `Rotación completada: ${data.total_rotados} relevos ejecutados.`);
-        cargarDatos();
+        invalidateCache('/api/v1/docentes');
+        invalidateCache('/api/v1/paralelos');
+        cargarDatos(true);
       } else {
         mostrarMensaje('error', data.error || 'Error al ejecutar rotación masiva.');
       }
@@ -94,7 +104,9 @@ export default function DocentesPage() {
       if (res.ok) {
         setResultadoAsignacion(data);
         setModalResultadoAsignacion(true);
-        cargarDatos();
+        invalidateCache('/api/v1/docentes');
+        invalidateCache('/api/v1/paralelos');
+        cargarDatos(true);
       } else {
         mostrarMensaje('error', data.error || 'Error al ejecutar asignación automática.');
       }
@@ -122,32 +134,58 @@ export default function DocentesPage() {
     setTimeout(() => setAlerta(null), 5000);
   };
 
-  const cargarDatos = async () => {
-    setLoading(true);
+  const cargarDatos = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    let signal = externalSignal;
+    if (!signal) {
+      if (activeAbortRef.current) activeAbortRef.current.abort();
+      const ctrl = new AbortController();
+      activeAbortRef.current = ctrl;
+      signal = ctrl.signal;
+    }
+
+    const urls = {
+      docentes: '/api/v1/docentes',
+      alertas: '/api/v1/docentes/alertas/rotacion',
+      idiomas: '/api/v1/catalogos/idiomas',
+      paralelos: '/api/v1/paralelos',
+    };
+
+    const cachedDoc = !bypassCache ? getCachedData<any[]>(urls.docentes) : null;
+    if (cachedDoc) {
+      setDocentes(cachedDoc.data || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const [resDoc, resAlertas, resIdm, resPar] = await Promise.all([
-        fetch('/api/v1/docentes'),
-        fetch('/api/v1/docentes/alertas/rotacion'),
-        fetch('/api/v1/catalogos/idiomas'),
-        fetch('/api/v1/paralelos'),
+        swrFetchJson<any[]>(urls.docentes, { signal, bypassCache, onCacheHit: (d) => setDocentes(d || []) }),
+        swrFetchJson<any>(urls.alertas, { signal, bypassCache, onCacheHit: (d) => setAlertasRotacion(d?.alertas || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any[]>(urls.idiomas, { signal, bypassCache, onCacheHit: (d) => setIdiomasCatalogo(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any[]>(urls.paralelos, { signal, bypassCache, onCacheHit: (d) => setParalelos(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
       ]);
 
-      if (resDoc.ok) setDocentes(await resDoc.json() || []);
-      if (resAlertas.ok) {
-        const dAlertas = await resAlertas.json();
-        setAlertasRotacion(dAlertas.alertas || []);
-      }
-      if (resIdm.ok) setIdiomasCatalogo(await resIdm.json() || []);
-      if (resPar.ok) setParalelos(await resPar.json() || []);
-    } catch (e) {
+      if (signal.aborted) return;
+      setDocentes(resDoc || []);
+      if (resAlertas) setAlertasRotacion(resAlertas.alertas || []);
+      if (resIdm) setIdiomasCatalogo(resIdm || []);
+      if (resPar) setParalelos(resPar || []);
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    cargarDatos();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    cargarDatos(false, ctrl.signal);
+    return () => ctrl.abort();
   }, []);
 
   const abrirModalNuevo = () => {
@@ -177,11 +215,13 @@ export default function DocentesPage() {
       return match ? match.id_idioma : null;
     }).filter(Boolean);
 
+    const telClean = (doc.telefono || '').replace(/^\+?591\s*/, '').replace(/\D/g, '').slice(-8);
+
     setFormDoc({
       ci_docente: doc.ci_docente || '',
       nombre_docente: doc.nombre_docente || primerNombre,
       apellido_docente: doc.apellido_docente || restoApellidos,
-      telefono_docente: doc.telefono || '',
+      telefono_docente: telClean,
       email_docente: doc.email || '',
       estado_docente: doc.estado || 'Activo',
       idiomas_ids: idsIdiomas.length > 0 ? idsIdiomas : (idiomasCatalogo.length > 0 ? [idiomasCatalogo[0].id_idioma] : []),
@@ -192,27 +232,25 @@ export default function DocentesPage() {
   const handleGuardarDocente = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const ci = formDoc.ci_docente.trim();
-    if (ci.length < 5 || !/^\d{5,}/.test(ci)) {
-      mostrarMensaje('error', 'El CI debe contener al menos 5 dígitos numéricos.');
+    const ci = formDoc.ci_docente.replace(/\./g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!/^\d{6,10}(\s?[A-Z0-9]{2})?$/.test(ci)) {
+      mostrarMensaje('error', 'El CI debe tener entre 6 y 10 dígitos numéricos (más complemento opcional de 2 caracteres).');
       return;
     }
     const nom = formDoc.nombre_docente.trim();
     const ape = formDoc.apellido_docente.trim();
-    if (nom.length < 3 || !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(nom)) {
-      mostrarMensaje('error', 'El nombre debe contener al menos 3 letras (sin caracteres especiales).');
+    if (nom.length < 2 || nom.length > 60 || !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(nom)) {
+      mostrarMensaje('error', 'El nombre debe contener entre 2 y 60 letras (sin caracteres especiales).');
       return;
     }
-    if (ape.length < 3 || !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(ape)) {
-      mostrarMensaje('error', 'El apellido debe contener al menos 3 letras (sin caracteres especiales).');
+    if (ape.length < 2 || ape.length > 60 || !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(ape)) {
+      mostrarMensaje('error', 'El apellido debe contener entre 2 y 60 letras (sin caracteres especiales).');
       return;
     }
-    if (formDoc.telefono_docente) {
-      const tel = formDoc.telefono_docente.trim();
-      if (tel.length < 7 || !/^[0-9\+\-\s]{7,}$/.test(tel)) {
-        mostrarMensaje('error', 'El teléfono debe contener al menos 7 dígitos numéricos.');
-        return;
-      }
+    const tel = formDoc.telefono_docente.replace(/\D/g, '');
+    if (!/^[67][0-9]{7}$/.test(tel)) {
+      mostrarMensaje('error', 'El celular del docente debe tener exactamente 8 dígitos e iniciar con 6 o 7.');
+      return;
     }
     if (formDoc.idiomas_ids.length === 0) {
       mostrarMensaje('error', 'Debe seleccionar al menos un idioma de habilitación.');
@@ -227,16 +265,27 @@ export default function DocentesPage() {
 
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formDoc),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          ...formDoc,
+          ci_docente: ci,
+          nombre_docente: nom,
+          apellido_docente: ape,
+          telefono_docente: tel,
+        }),
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error al procesar docente.');
+      if (!res.ok) {
+        const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
+        throw new Error((firstErr as string) || data.error || data.message || 'Error al procesar docente.');
+      }
 
       mostrarMensaje('ok', data.message || 'Docente guardado con éxito.');
       setModalDocente(false);
-      cargarDatos();
+      invalidateCache('/api/v1/docentes');
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -252,7 +301,9 @@ export default function DocentesPage() {
       if (!res.ok) throw new Error(data.error || 'Error al cambiar estado del docente.');
       mostrarMensaje('ok', data.message || 'Estado actualizado con éxito.');
       setModalBajaDocente(null);
-      cargarDatos();
+      invalidateCache('/api/v1/docentes');
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -268,7 +319,9 @@ export default function DocentesPage() {
       if (!res.ok) throw new Error(data.error || 'Error al ejecutar baja física.');
       mostrarMensaje('ok', data.message || 'Docente eliminado definitivamente.');
       setModalEliminarFisicoDocente(null);
-      cargarDatos();
+      invalidateCache('/api/v1/docentes');
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -293,7 +346,9 @@ export default function DocentesPage() {
 
       mostrarMensaje('ok', data.message || 'Rotación obligatoria ejecutada exitosamente.');
       setModalRotar(false);
-      cargarDatos();
+      invalidateCache('/api/v1/docentes');
+      invalidateCache('/api/v1/paralelos');
+      cargarDatos(true);
     } catch (err: any) {
       mostrarMensaje('error', err.message);
     }
@@ -309,11 +364,11 @@ export default function DocentesPage() {
     );
   }, [docentes, busqueda]);
 
-  const totalPages = Math.max(1, Math.ceil(docentesFiltrados.length / PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(docentesFiltrados.length / pageSize));
   const docentesPaginados = useMemo(() => {
-    const start = (page - 1) * PER_PAGE;
-    return docentesFiltrados.slice(start, start + PER_PAGE);
-  }, [docentesFiltrados, page]);
+    const start = (page - 1) * pageSize;
+    return docentesFiltrados.slice(start, start + pageSize);
+  }, [docentesFiltrados, page, pageSize]);
 
   const idiomaParaleloRelevo = useMemo(() => {
     if (!paraleloARotar) return '';
@@ -352,6 +407,12 @@ export default function DocentesPage() {
     setPage(1);
   }, [busqueda]);
 
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
   if (!puedeAdministrar) {
     return (
       <div className="max-w-4xl mx-auto p-8">
@@ -369,14 +430,14 @@ export default function DocentesPage() {
   }
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden">
-      {/* Strip Utility Bar */}
-      <div className="strip-utility-bar" style={{ height: 'auto', minHeight: '44px', flexShrink: 0, padding: '0 0.75rem', gap: '0.5rem' }}>
+    <div className="min-h-0 lg:h-full flex flex-col lg:overflow-hidden">
+
+      <div className="strip-utility-bar flex-wrap" style={{ height: 'auto', minHeight: '44px', flexShrink: 0, padding: '0.35rem 0.75rem', gap: '0.5rem' }}>
         <div className="flex items-center gap-1.5 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
           <GraduationCap className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
           <span style={{ color: 'var(--color-accent)', fontWeight: 700 }}>SACA / Cuerpo Docente</span>
         </div>
-        <div className="relative flex-1 max-w-xs">
+        <div className="relative flex-1 min-w-[160px] max-w-xs">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
           <input
             type="text"
@@ -388,7 +449,7 @@ export default function DocentesPage() {
           />
         </div>
         <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-          {docentesFiltrados.length === 0 ? 0 : (page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, docentesFiltrados.length)} / {docentesFiltrados.length}
+          {docentesFiltrados.length === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, docentesFiltrados.length)} / {docentesFiltrados.length}
         </span>
         <div style={{ flex: 1 }} />
         {alertasRotacion.length > 0 && (
@@ -403,7 +464,7 @@ export default function DocentesPage() {
           </button>
         )}
         <button
-          onClick={cargarDatos}
+          onClick={() => cargarDatos(true)}
           disabled={loading}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--text-main)' }}
@@ -420,6 +481,17 @@ export default function DocentesPage() {
         >
           <Wand2 className={`w-3.5 h-3.5 ${ejecutandoAsignacion ? 'animate-spin' : ''}`} />
           <span className="hidden sm:inline">Auto</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setModalReporte(true)}
+          disabled={docentesFiltrados.length === 0}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition cursor-pointer disabled:opacity-50"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--military-gold-primary)' }}
+          title="Exportar Reporte de Planta Docente y Carga Horaria PDF"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Reporte PDF</span>
         </button>
         <button
           onClick={abrirModalNuevo}
@@ -461,38 +533,39 @@ export default function DocentesPage() {
         </div>
       )}
 
-      {/* Split Workspace */}
       <div className="split-workspace" style={{ flex: 1, minHeight: 0 }}>
-        {/* Panel Izquierdo: Tabla compacta */}
-        <div className="workspace-main-panel">
-          <div className="workspace-table-container">
-            {docentesPaginados.length === 0 && !loading ? (
-              <div className="flex items-center justify-center h-full" style={{ color: 'var(--text-muted)' }}>
-                <div className="text-center space-y-2">
-                  <GraduationCap className="w-8 h-8 mx-auto opacity-30" />
-                  <p className="text-xs">No se encontraron docentes</p>
-                </div>
-              </div>
-            ) : (
-              <table className="compact-table w-full">
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>CI</th>
-                    <th>Idiomas</th>
-                    <th>Paralelo</th>
-                    <th className="text-center">Días</th>
-                    <th className="text-center">Estado</th>
+
+        <div ref={containerRef} className="workspace-main-panel">
+          <div className="workspace-table-container overflow-x-auto lg:overflow-y-hidden">
+            <table className="compact-table w-full min-w-[600px]">
+              <thead>
+                <tr>
+                  <th className="min-w-[160px]">Nombre</th>
+                  <th>CI</th>
+                  <th>Idiomas</th>
+                  <th>Paralelo</th>
+                  <th className="text-center">Días</th>
+                  <th className="text-center">Estado</th>
+                </tr>
+              </thead>
+              <tbody className={`overflow-hidden ${!loading ? 'animate-panel-fade' : ''}`}>
+                {loading && docentes.length === 0 ? (
+                  <TableSkeletonRows rows={pageSize} columns={6} rowHeight={44} />
+                ) : docentesPaginados.length === 0 ? (
+                  <tr data-empty-row="true">
+                    <td colSpan={6} className="p-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                      No se encontraron docentes con los filtros seleccionados.
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {docentesPaginados.map((doc) => {
+                ) : (
+                  docentesPaginados.map((doc) => {
                     const alerta = alertasRotacion.find((a) => a.id_docente === doc.id_docente);
                     const isSelected = docenteDetalleSeleccionado?.id_docente === doc.id_docente;
                     return (
                       <tr
                         key={doc.id_docente}
                         onClick={() => setDocenteDetalleSeleccionado(isSelected ? null : doc)}
+                        className="row-1line min-h-[44px] h-[44px]"
                         style={{
                           cursor: 'pointer',
                           background: isSelected ? 'var(--color-primary)' : undefined,
@@ -500,14 +573,14 @@ export default function DocentesPage() {
                         }}
                       >
                         <td>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 max-w-[210px]">
                             {alerta && <span title="Alerta de rotación"><AlertTriangle className="w-3 h-3 text-amber-400 flex-shrink-0" /></span>}
-                            <span className="font-semibold text-[11px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{doc.nombre_completo}</span>
+                            <span className="font-semibold text-[11px] truncate" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{doc.nombre_completo}</span>
                           </div>
                         </td>
-                        <td className="font-mono text-[11px]" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{doc.ci_docente}</td>
+                        <td className="font-mono text-[11px] whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{doc.ci_docente}</td>
                         <td>
-                          <div className="flex flex-wrap gap-0.5">
+                          <div className="flex items-center gap-0.5 whitespace-nowrap">
                             {(doc.idiomas || []).slice(0, 2).map((idm: string, i: number) => (
                               <span key={i} className="text-[9px] font-bold px-1 py-0.5 rounded-[2px]"
                                 style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'var(--bg-surface)', color: isSelected ? '#fff' : '#10b981', border: `1px solid ${isSelected ? 'rgba(255,255,255,0.2)' : '#10b98130'}` }}>
@@ -517,29 +590,29 @@ export default function DocentesPage() {
                             {(doc.idiomas || []).length > 2 && <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>+{(doc.idiomas || []).length - 2}</span>}
                           </div>
                         </td>
-                        <td className="font-mono text-[10px]">
+                        <td className="font-mono text-[10px] whitespace-nowrap">
                           {doc.paralelo_actual
                             ? <span className="text-sky-400 font-bold">{doc.paralelo_actual}</span>
                             : <span style={{ color: 'var(--text-muted)' }}>—</span>}
                         </td>
-                        <td className="text-center font-mono text-[11px]">
+                        <td className="text-center font-mono text-[11px] whitespace-nowrap">
                           <span className={doc.dias_en_aula >= 14 ? 'text-amber-400 font-bold' : ''} style={{ color: doc.dias_en_aula >= 14 ? '#f59e0b' : (isSelected ? '#fff' : 'var(--text-muted)') }}>
                             {doc.dias_en_aula}d
                           </span>
                         </td>
-                        <td className="text-center">
+                        <td className="text-center whitespace-nowrap">
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] ${doc.estado === 'Activo' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                             {doc.estado}
                           </span>
                         </td>
                       </tr>
                     );
-                  })}
-                </tbody>
-              </table>
-            )}
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
-          {/* Tactical Pagination */}
+
           <div className="tactical-pagination">
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
               Pág. {page} / {totalPages} &bull; {docentesFiltrados.length} registros
@@ -583,7 +656,6 @@ export default function DocentesPage() {
           </div>
         </div>
 
-        {/* Panel Derecho: Dossier del docente */}
         <div className="workspace-side-panel p-3 space-y-3" style={{ background: 'var(--bg-surface)' }}>
           {docenteDetalleSeleccionado ? (() => {
             const doc = docenteDetalleSeleccionado;
@@ -594,7 +666,7 @@ export default function DocentesPage() {
             );
             return (
               <>
-                {/* Header */}
+
                 <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border-fine)' }}>
                   <div>
                     <p className="font-black text-sm" style={{ color: 'var(--text-main)' }}>{doc.nombre_completo}</p>
@@ -605,7 +677,6 @@ export default function DocentesPage() {
                   </span>
                 </div>
 
-                {/* Alerta de rotación */}
                 {alertaDoc && (
                   <div className="flex items-center gap-2 p-2 rounded-[2px] text-xs border" style={{ background: '#451a0330', borderColor: '#f59e0b40', color: '#f59e0b' }}>
                     <AlertTriangle className="w-4 h-4 flex-shrink-0" />
@@ -613,7 +684,6 @@ export default function DocentesPage() {
                   </div>
                 )}
 
-                {/* Stats */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <div className="p-2 rounded-[2px] text-center border" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-fine)' }}>
                     <p className="font-black font-mono text-base" style={{ color: 'var(--text-main)' }}>{doc.dias_en_aula}</p>
@@ -625,7 +695,6 @@ export default function DocentesPage() {
                   </div>
                 </div>
 
-                {/* Contacto */}
                 <div className="space-y-1.5 text-xs border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                   <p className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Contacto</p>
                   {doc.telefono && (
@@ -642,7 +711,6 @@ export default function DocentesPage() {
                   )}
                 </div>
 
-                {/* Idiomas */}
                 <div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                   <p className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Idiomas Habilitados</p>
                   <div className="flex flex-wrap gap-1">
@@ -655,7 +723,6 @@ export default function DocentesPage() {
                   </div>
                 </div>
 
-                {/* Paralelo actual */}
                 {doc.paralelo_actual && (
                   <div className="border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                     <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--text-muted)' }}>Paralelo Actual</p>
@@ -663,7 +730,6 @@ export default function DocentesPage() {
                   </div>
                 )}
 
-                {/* Acciones */}
                 <div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                   <button
                     onClick={() => abrirModalEditar(doc)}
@@ -674,7 +740,7 @@ export default function DocentesPage() {
                   <div className="flex gap-1.5">
                     <button
                       onClick={() => setModalBajaDocente({ id: doc.id_docente, nombre: doc.nombre_completo, estado: doc.estado })}
-                      className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${doc.estado === 'Activo' ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'}`}
+                      className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${doc.estado === 'Activo' ? 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'}`}
                     >
                       <ShieldAlert className="w-3 h-3" />
                       {doc.estado === 'Activo' ? 'Dar Baja' : 'Reactivar'}
@@ -718,14 +784,15 @@ export default function DocentesPage() {
             <form onSubmit={handleGuardarDocente} className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-neutral-300 block mb-1">Cédula de Identidad (CI) * (mín. 5 dígitos)</label>
+                  <label className="text-neutral-300 block mb-1">Cédula de Identidad (6-10 dígitos) *</label>
                   <input
                     type="text"
-                    placeholder="Ej: 5849201"
-                    minLength={5}
+                    placeholder="Ej: 5849201 LP"
+                    minLength={6}
+                    maxLength={13}
                     value={formDoc.ci_docente}
                     onChange={(e) => setFormDoc({ ...formDoc, ci_docente: e.target.value })}
-                    className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white"
+                    className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white font-mono"
                     required
                   />
                 </div>
@@ -744,11 +811,12 @@ export default function DocentesPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-neutral-300 block mb-1">Nombres * (mín. 3 letras)</label>
+                  <label className="text-neutral-300 block mb-1">Nombres * (2-60 letras)</label>
                   <input
                     type="text"
                     placeholder="Ej: Fernando"
-                    minLength={3}
+                    minLength={2}
+                    maxLength={60}
                     value={formDoc.nombre_docente}
                     onChange={(e) => setFormDoc({ ...formDoc, nombre_docente: e.target.value })}
                     className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white"
@@ -756,11 +824,12 @@ export default function DocentesPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-neutral-300 block mb-1">Apellidos * (mín. 3 letras)</label>
+                  <label className="text-neutral-300 block mb-1">Apellidos * (2-60 letras)</label>
                   <input
                     type="text"
                     placeholder="Ej: Ríos Torrico"
-                    minLength={3}
+                    minLength={2}
+                    maxLength={60}
                     value={formDoc.apellido_docente}
                     onChange={(e) => setFormDoc({ ...formDoc, apellido_docente: e.target.value })}
                     className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white"
@@ -771,14 +840,17 @@ export default function DocentesPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-neutral-300 block mb-1">Teléfono (mín. 7 dígitos)</label>
+                  <label className="text-neutral-300 block mb-1">Celular * (8 dígitos, 6 o 7)</label>
                   <input
                     type="text"
+                    inputMode="numeric"
                     placeholder="Ej: 71548920"
-                    minLength={7}
+                    minLength={8}
+                    maxLength={8}
+                    pattern="[67][0-9]{7}"
                     value={formDoc.telefono_docente}
-                    onChange={(e) => setFormDoc({ ...formDoc, telefono_docente: e.target.value })}
-                    className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white"
+                    onChange={(e) => setFormDoc({ ...formDoc, telefono_docente: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                    className="w-full bg-neutral-950 border border-neutral-700 rounded px-3 py-2 text-white font-mono"
                     required
                   />
                 </div>
@@ -786,6 +858,7 @@ export default function DocentesPage() {
                   <label className="text-neutral-300 block mb-1">Correo Electrónico</label>
                   <input
                     type="email"
+                    maxLength={100}
                     placeholder="Ej: f.rios@ejercito.mil.bo"
                     value={formDoc.email_docente}
                     onChange={(e) => setFormDoc({ ...formDoc, email_docente: e.target.value })}
@@ -921,7 +994,7 @@ export default function DocentesPage() {
       )}
       {modalResultadoAsignacion && resultadoAsignacion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-neutral-900 border border-amber-500/40 rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white animate-solemn-fade">
+          <div className="bg-neutral-900 border border-amber-500/40 dark:border-amber-500/60 rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white animate-solemn-fade">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
               <div className="flex items-center gap-2 text-amber-400">
                 <Wand2 className="w-5 h-5" />
@@ -1045,83 +1118,90 @@ export default function DocentesPage() {
         </div>
       )}
 
-      {/* Modal Confirmación de Baja Lógica del Docente */}
-      {modalBajaDocente && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-amber-500/40 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-solemn-fade">
-            <div className="flex items-center gap-3 text-amber-400">
-              <ShieldAlert className="w-6 h-6 shrink-0" />
-              <h3 className="text-base font-bold text-white">
-                {modalBajaDocente.estado === 'Activo' ? 'Baja Lógica de Docente' : 'Reactivación de Docente'}
-              </h3>
-            </div>
-            <p className="text-xs text-neutral-300">
-              ¿Confirma {modalBajaDocente.estado === 'Activo' ? 'dar de baja lógica' : 'reactivar'} al docente <strong className="text-white">{modalBajaDocente.nombre}</strong>?
-            </p>
-            <p className="text-[11px] text-neutral-400 bg-neutral-950 p-2.5 rounded-lg border border-neutral-800">
-              {modalBajaDocente.estado === 'Activo'
-                ? 'El docente pasará a estado Inactivo. Sus antecedentes académicos y partes de asistencia previos quedarán intactos.'
-                : 'El docente volverá a estar habilitado para asignaciones académicas activas.'}
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalBajaDocente(null)}
-                className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmarBajaDocente}
-                className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold shadow"
-              >
-                Confirmar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmBajaModal
+        open={Boolean(modalBajaDocente)}
+        onClose={() => setModalBajaDocente(null)}
+        onConfirm={handleConfirmarBajaDocente}
+        titulo={modalBajaDocente?.estado === 'Activo' ? 'Baja Lógica de Docente' : 'Reactivación de Docente'}
+        nombreRegistro={modalBajaDocente?.nombre || ''}
+        descripcion={
+          modalBajaDocente?.estado === 'Activo'
+            ? 'El docente pasará a estado Inactivo y dejará de mostrarse en el padrón activo. Sus antecedentes y partes de asistencia quedarán preservados.'
+            : 'El docente volverá a estar habilitado para asignaciones académicas activas.'
+        }
+        labelBoton="Confirmar"
+      />
 
-      {/* Modal Confirmación de Baja Física Definitiva del Docente */}
-      {modalEliminarFisicoDocente && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-red-500/60 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-solemn-fade">
-            <div className="flex items-center gap-3 text-red-400">
-              <Trash2 className="w-6 h-6 shrink-0" />
-              <h3 className="text-base font-bold text-white">Baja Física Definitiva</h3>
-            </div>
-            <p className="text-xs text-neutral-300">
-              ¿Está completamente seguro de eliminar de forma física y definitiva al docente <strong className="text-white">{modalEliminarFisicoDocente.nombre}</strong>?
-            </p>
-            <div className="text-[11px] text-red-200 bg-red-950/40 p-3 rounded-lg border border-red-800/60 space-y-1">
-              <p className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                ADVERTENCIA IRREVERSIBLE
-              </p>
-              <p>
-                Esta acción borrará de manera definitiva el registro del docente, sus asociaciones idiomáticas y asignaciones pasadas de la base de datos institucional.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalEliminarFisicoDocente(null)}
-                className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmarEliminacionFisica}
-                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold shadow"
-              >
-                Sí, Eliminar Definitivamente
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmBajaModal
+        open={Boolean(modalEliminarFisicoDocente)}
+        onClose={() => setModalEliminarFisicoDocente(null)}
+        onConfirm={handleConfirmarEliminacionFisica}
+        titulo="Baja Física Definitiva"
+        nombreRegistro={modalEliminarFisicoDocente?.nombre || ''}
+        descripcion="Esta acción borrará de manera definitiva el registro del docente, sus asociaciones idiomáticas y asignaciones pasadas de la base de datos institucional."
+        esFisica
+        labelBoton="Sí, Eliminar Definitivamente"
+      />
+
+      <InstitutionalReportModal
+        isOpen={modalReporte}
+        onClose={() => setModalReporte(false)}
+        title="REPORTE DE PLANTA DOCENTE Y CARGA HORARIA"
+        subtitle="Asignación Vigente por Paralelo y Control de Rotación Quincenal (15 días)"
+        codigoDoc={`REP-DOC-${new Date().toISOString().slice(0, 10)}`}
+        usuarioEmisor={rolConfig.titulo}
+        csvFilename={`planta_docente_${new Date().toISOString().slice(0, 10)}.csv`}
+        resumen={[
+          { label: 'Docentes Listados', valor: docentesFiltrados.length },
+          {
+            label: 'En Paralelo Activo',
+            valor: docentesFiltrados.filter((d) => Boolean(d.paralelo_actual)).length,
+            highlight: 'emerald',
+          },
+          {
+            label: 'Alerta Relevo >=14d',
+            valor: docentesFiltrados.filter((d) => d.alerta_rotacion_15_dias).length,
+            highlight: 'amber',
+          },
+        ]}
+        columns={[
+          { key: 'nro', label: '#', align: 'center', render: (_r, i) => i + 1, csvValue: (_r, i) => i + 1 },
+          { key: 'ci_docente', label: 'C.I.' },
+          { key: 'nombre_completo', label: 'Apellidos y Nombres' },
+          {
+            key: 'idiomas',
+            label: 'Idiomas Habilitados',
+            render: (r) => (Array.isArray(r.idiomas) && r.idiomas.length > 0 ? r.idiomas.join(', ') : 'General'),
+            csvValue: (r) => (Array.isArray(r.idiomas) ? r.idiomas.join(' | ') : ''),
+          },
+          {
+            key: 'paralelo_actual',
+            label: 'Paralelo Asignado',
+            render: (r) => r.paralelo_actual || 'Disponible',
+            csvValue: (r) => r.paralelo_actual || 'Disponible',
+          },
+          {
+            key: 'dias_en_aula',
+            label: 'Días en Aula',
+            align: 'center',
+            render: (r) => `${r.dias_en_aula ?? 0} d`,
+            csvValue: (r) => r.dias_en_aula ?? 0,
+          },
+          {
+            key: 'estado',
+            label: 'Estado / Relevo',
+            align: 'center',
+            render: (r) =>
+              r.alerta_rotacion_15_dias ? (
+                <span className="font-bold text-amber-700 dark:text-amber-300">RELEVO PENDIENTE</span>
+              ) : (
+                <span className="font-bold text-emerald-700">{r.estado || 'Activo'}</span>
+              ),
+            csvValue: (r) => (r.alerta_rotacion_15_dias ? 'RELEVO PENDIENTE' : r.estado || 'Activo'),
+          },
+        ]}
+        rows={docentesFiltrados}
+      />
     </div>
   );
 }

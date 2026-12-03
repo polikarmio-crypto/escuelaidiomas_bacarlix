@@ -14,13 +14,46 @@ use Illuminate\Support\Str;
 
 class EstudianteController extends Controller
 {
+    private function normalizeCi(string $raw): string
+    {
+        $clean = str_replace('.', '', strtoupper(trim($raw)));
+        $clean = preg_replace('/[\s\-]+/', ' ', $clean);
+        $clean = preg_replace('/^(\d{6,10})\s*([A-Z0-9]{2})$/', '$1 $2', trim($clean));
+        return trim($clean);
+    }
+
     public function index(Request $request)
     {
-        $query = Estudiante::with([
-            'militar',
-            'inscripciones.paralelo.nivel.programa.idioma',
-            'inscripciones.librosAvance.evaluacion',
-        ]);
+        $necesitaNotas = !$request->filled('id_paralelo_destino');
+
+        $relations = [
+            'militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+            'inscripciones:id_inscripcion,id_estudiante,id_paralelo,estado_inscripcion',
+            'inscripciones.paralelo:id_paralelo,id_nivel,codigo_paralelo',
+            'inscripciones.paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+            'inscripciones.paralelo.nivel.programa:id_programa,id_idioma',
+            'inscripciones.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+        ];
+
+        if ($necesitaNotas) {
+            $relations[] = 'inscripciones.librosAvance:id_inscripcion_libro,id_inscripcion';
+            $relations[] = 'inscripciones.librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_final_libro';
+        }
+
+        $query = Estudiante::query()
+            ->select([
+                'id_estudiante',
+                'codigo_eie',
+                'ci_estudiante',
+                'nombre_estudiante',
+                'apellido_estudiante',
+                'fecha_nacimiento_estudiante',
+                'telefono_estudiante',
+                'email_estudiante',
+                'direccion_estudiante',
+                'tipo_estudiante',
+            ])
+            ->with($relations);
 
         if ($request->has('tipo') && in_array(strtolower($request->tipo), ['civil', 'militar'])) {
             $query->where('tipo_estudiante', ucfirst(strtolower($request->tipo)));
@@ -49,22 +82,38 @@ class EstudianteController extends Controller
 
         if ($request->filled('q')) {
             $q = trim($request->q);
-            $query->where(function ($sub) use ($q) {
+            $qCompact = str_replace([' ', '.'], '', strtoupper($q));
+            $digits = preg_replace('/\D/', '', $q);
+            $query->where(function ($sub) use ($q, $qCompact, $digits) {
                 $sub->where('nombre_estudiante', 'ilike', "%{$q}%")
                     ->orWhere('apellido_estudiante', 'ilike', "%{$q}%")
                     ->orWhere('ci_estudiante', 'ilike', "%{$q}%")
-                    ->orWhere('email_estudiante', 'ilike', "%{$q}%");
+                    ->orWhere('email_estudiante', 'ilike', "%{$q}%")
+                    ->orWhere('codigo_eie', 'ilike', "%{$q}%")
+                    ->orWhereRaw("REPLACE(UPPER(COALESCE(codigo_eie, '')), ' ', '') = ?", [$qCompact])
+                    ->orWhereRaw("REPLACE(UPPER(REPLACE(ci_estudiante, '.', '')), ' ', '') = ?", [$qCompact]);
+
+                if (strlen($digits) >= 6 && !str_starts_with(strtoupper($q), 'EIE')) {
+                    $sub->orWhereRaw("SPLIT_PART(REPLACE(ci_estudiante, '.', ''), ' ', 1) = ?", [$digits]);
+                }
+                if (preg_match('/^EIE-\d{4}-(\d+)$/i', $q, $m)) {
+                    $sub->orWhere('id_estudiante', (int) $m[1]);
+                }
             });
         }
 
-        // Filtro para inscripción: solo estudiantes elegibles para un paralelo destino
         if ($request->filled('id_paralelo_destino')) {
-            $paraleloDestino = \App\Models\Paralelo::with('nivel.programa')->find((int) $request->id_paralelo_destino);
+            $paraleloDestino = \App\Models\Paralelo::query()
+                ->select(['id_paralelo', 'id_nivel'])
+                ->with([
+                    'nivel:id_nivel,id_programa',
+                    'nivel.programa:id_programa,id_idioma',
+                ])
+                ->find((int) $request->id_paralelo_destino);
             if ($paraleloDestino && $paraleloDestino->nivel?->programa) {
                 $idIdioma = $paraleloDestino->nivel->programa->id_idioma;
-                $idParaleloDestino = $paraleloDestino->id_paralelo;
-                // Solo estudiantes SIN inscripción activa en cualquier paralelo de este idioma
-                $query->whereDoesntHave('inscripciones', function ($q) use ($idIdioma, $idParaleloDestino) {
+
+                $query->whereDoesntHave('inscripciones', function ($q) use ($idIdioma) {
                     $q->where('estado_inscripcion', 'Activa')
                       ->whereHas('paralelo.nivel.programa', function ($pq) use ($idIdioma) {
                           $pq->where('id_idioma', $idIdioma);
@@ -73,10 +122,18 @@ class EstudianteController extends Controller
             }
         }
 
-        $perPage = (int) $request->get('per_page', 20);
-        $paginator = $query->orderBy('apellido_estudiante')->paginate($perPage);
+        $perPage = min(max((int) $request->get('per_page', 20), 1), 500);
 
-        $paginator->getCollection()->transform(function ($est) {
+        $paginator = $query
+            ->orderBy('apellido_estudiante')
+            ->orderBy('nombre_estudiante')
+            ->orderBy('id_estudiante')
+            ->paginate($perPage);
+
+        $mejoresData = CalificacionController::obtenerMejoresPorIdioma();
+        $mejoresPorEstudiante = $mejoresData['por_estudiante'];
+
+        $paginator->getCollection()->transform(function ($est) use ($necesitaNotas, $mejoresPorEstudiante) {
             $actIns = $est->inscripciones->where('estado_inscripcion', 'Activa')->first() ?? $est->inscripciones->first();
             $paralelo = $actIns?->paralelo;
             $nivel = $paralelo?->nivel;
@@ -84,7 +141,7 @@ class EstudianteController extends Controller
             $idioma = $programa?->idioma;
 
             $nota = null;
-            if ($actIns && $actIns->librosAvance->isNotEmpty()) {
+            if ($necesitaNotas && $actIns && $actIns->relationLoaded('librosAvance') && $actIns->librosAvance->isNotEmpty()) {
                 $eval = $actIns->librosAvance->first()?->evaluacion;
                 if ($eval && $eval->nota_final_libro !== null) {
                     $nota = round((float) $eval->nota_final_libro, 1);
@@ -95,15 +152,21 @@ class EstudianteController extends Controller
             $ciNumero = $ciParts[0] ?? $est->ci_estudiante;
             $expedido = $ciParts[1] ?? 'LP';
 
-            $matricula = $est->militar
-                ? $est->militar->id_militar_estudiante
-                : sprintf('EIE-CIV-2026-%04d', $est->id_estudiante);
+            $codigoEie = $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $est->id_estudiante);
+            $honores = $mejoresPorEstudiante[(int) $est->id_estudiante] ?? [];
+            $honorPrincipal = $honores[0] ?? null;
 
             return [
                 'id'              => $est->id_estudiante,
                 'id_estudiante'   => $est->id_estudiante,
+                'codigo_eie'      => $codigoEie,
                 'nombre_completo' => "{$est->nombre_estudiante} {$est->apellido_estudiante}",
-                'codigoMatricula' => $matricula,
+                'codigoMatricula' => $codigoEie,
+                'codigoMilitar'   => $est->militar?->id_militar_estudiante,
+                'es_mejor_promedio'     => !empty($honores),
+                'mejor_promedio_idioma' => $honorPrincipal['idioma'] ?? null,
+                'mejor_promedio_badge'  => $honorPrincipal['badge'] ?? null,
+                'honores'               => $honores,
                 'nombres'         => $est->nombre_estudiante,
                 'nombre_estudiante' => $est->nombre_estudiante,
                 'apellidos'       => $est->apellido_estudiante,
@@ -140,50 +203,81 @@ class EstudianteController extends Controller
 
     public function store(Request $request)
     {
+        if ($request->filled('ci_estudiante')) {
+            $request->merge(['ci_estudiante' => $this->normalizeCi((string) $request->input('ci_estudiante'))]);
+        }
+        if ($request->filled('telefono_estudiante')) {
+            $telNorm = preg_replace('/\D/', '', preg_replace('/^\+?591\s*/', '', trim((string) $request->input('telefono_estudiante'))));
+            $request->merge(['telefono_estudiante' => $telNorm]);
+        }
+
         $validated = $request->validate([
-            'ci_estudiante'      => 'required|string|min:5|max:15|regex:/^\d{5,}(\s[A-Z]{2})?$/|unique:estudiante,ci_estudiante',
-            'nombre_estudiante'  => ['required','string','min:3','max:60','regex:/^[\p{L}\s]+$/u'],
-            'apellido_estudiante'=> ['required','string','min:3','max:60','regex:/^[\p{L}\s]+$/u'],
+            'ci_estudiante'               => ['required', 'string', 'min:6', 'max:13', 'regex:/^\d{6,10}(\s[A-Z0-9]{2})?$/'],
+            'nombre_estudiante'           => ['required', 'string', 'min:2', 'max:60', 'regex:/^[\p{L}\s]+$/u'],
+            'apellido_estudiante'         => ['required', 'string', 'min:2', 'max:60', 'regex:/^[\p{L}\s]+$/u'],
             'fecha_nacimiento_estudiante' => 'nullable|date|before_or_equal:today|after:1930-01-01',
-            'telefono_estudiante'=> 'nullable|string|min:7|max:20|regex:/^[0-9\+\-\s]{7,}$/',
-            'email_estudiante'   => 'nullable|email|max:100',
-            'direccion_estudiante'=> 'nullable|string|max:150',
-            'tipo_estudiante'    => 'required|in:Civil,Militar',
-            'grado_militar'      => 'required_if:tipo_estudiante,Militar|nullable|string|max:40',
-            'unidad_militar'     => 'required_if:tipo_estudiante,Militar|nullable|string|max:80',
-            'id_militar_estudiante' => 'required_if:tipo_estudiante,Militar|nullable|string|max:20|unique:estudiante_militar,id_militar_estudiante',
+            'telefono_estudiante'         => ['required', 'digits:8', 'regex:/^[67][0-9]{7}$/'],
+            'email_estudiante'            => 'nullable|email|max:100',
+            'direccion_estudiante'        => 'nullable|string|min:4|max:250',
+            'tipo_estudiante'             => 'required|in:Civil,Militar',
+            'grado_militar'               => 'required_if:tipo_estudiante,Militar|nullable|string|min:3|max:40',
+            'unidad_militar'              => 'required_if:tipo_estudiante,Militar|nullable|string|min:3|max:80',
+            'id_militar_estudiante'       => 'required_if:tipo_estudiante,Militar|nullable|string|min:3|max:25|unique:estudiante_militar,id_militar_estudiante',
+        ], [
+            'ci_estudiante.regex'        => 'El CI debe tener entre 6 y 10 dígitos más complemento opcional de 2 caracteres.',
+            'nombre_estudiante.min'      => 'El nombre debe tener entre 2 y 60 caracteres alfabéticos.',
+            'nombre_estudiante.regex'    => 'El nombre solo admite letras y espacios.',
+            'apellido_estudiante.min'    => 'El apellido debe tener entre 2 y 60 caracteres alfabéticos.',
+            'apellido_estudiante.regex'  => 'El apellido solo admite letras y espacios.',
+            'telefono_estudiante.digits' => 'El celular debe tener exactamente 8 dígitos numéricos.',
+            'telefono_estudiante.regex'  => 'El celular debe tener 8 dígitos e iniciar con 6 o 7.',
+            'direccion_estudiante.min'   => 'La dirección debe tener al menos 4 caracteres.',
+            'direccion_estudiante.max'   => 'La dirección no debe exceder 250 caracteres.',
         ]);
+
+        $ciCompacto = str_replace(' ', '', $validated['ci_estudiante']);
+        if (Estudiante::withTrashed()->whereRaw("REPLACE(UPPER(REPLACE(ci_estudiante, '.', '')), ' ', '') = ?", [$ciCompacto])->exists()) {
+            return response()->json([
+                'error' => "La Cédula de Identidad {$validated['ci_estudiante']} ya se encuentra registrada en el sistema."
+            ], 422);
+        }
 
         $resultado = DB::transaction(function () use ($validated) {
             $est = Estudiante::create([
                 'ci_estudiante' => $validated['ci_estudiante'],
-                'nombre_estudiante' => $validated['nombre_estudiante'],
-                'apellido_estudiante' => $validated['apellido_estudiante'],
+                'nombre_estudiante' => preg_replace('/\s+/', ' ', trim($validated['nombre_estudiante'])),
+                'apellido_estudiante' => preg_replace('/\s+/', ' ', trim($validated['apellido_estudiante'])),
                 'fecha_nacimiento_estudiante' => $validated['fecha_nacimiento_estudiante'] ?? null,
-                'telefono_estudiante' => $validated['telefono_estudiante'] ?? null,
+                'telefono_estudiante' => $validated['telefono_estudiante'],
                 'email_estudiante' => $validated['email_estudiante'] ?? null,
-                'direccion_estudiante' => $validated['direccion_estudiante'] ?? null,
+                'direccion_estudiante' => isset($validated['direccion_estudiante']) ? trim($validated['direccion_estudiante']) : null,
                 'tipo_estudiante' => $validated['tipo_estudiante'],
             ]);
+
+            $codigoEie = sprintf('EIE-%s-%05d', date('Y'), $est->id_estudiante);
+            $est->update(['codigo_eie' => $codigoEie]);
 
             if ($validated['tipo_estudiante'] === 'Militar') {
                 EstudianteMilitar::create([
                     'id_estudiante' => $est->id_estudiante,
-                    'grado_militar' => $validated['grado_militar'],
-                    'unidad_militar' => $validated['unidad_militar'],
-                    'id_militar_estudiante' => $validated['id_militar_estudiante'],
+                    'grado_militar' => trim($validated['grado_militar']),
+                    'unidad_militar' => trim($validated['unidad_militar']),
+                    'id_militar_estudiante' => strtoupper(trim($validated['id_militar_estudiante'])),
                 ]);
             }
 
             $ciDigits = preg_replace('/\D/', '', $validated['ci_estudiante']);
-            $emailUsuario = !empty($validated['email_estudiante'])
-                ? strtolower(trim($validated['email_estudiante']))
-                : 'est.' . strtolower(Str::slug($validated['apellido_estudiante'])) . $est->id_estudiante . '@idiomas.ejercito.mil.bo';
+            $primerNombre = strtolower(preg_replace('/[^a-z0-9]/i', '', Str::ascii(explode(' ', trim($validated['nombre_estudiante']))[0] ?: 'est')));
+            $primerApellido = strtolower(preg_replace('/[^a-z0-9]/i', '', Str::ascii(explode(' ', trim($validated['apellido_estudiante']))[0] ?: 'eie')));
+            $baseEmail = "est.{$primerNombre}.{$primerApellido}@idiomas.ejercito.mil.bo";
+            $emailUsuario = Usuario::whereRaw('LOWER(email_usuario) = ?', [$baseEmail])->exists()
+                ? "est.{$primerNombre}.{$primerApellido}.{$est->id_estudiante}@idiomas.ejercito.mil.bo"
+                : $baseEmail;
 
-            $passwordTemporal = 'EIE-' . random_int(1000, 9999) . '-' . substr($ciDigits, -3);
+            $passwordTemporal = 'Eie.' . (substr($ciDigits, -4) ?: '2026') . '*!';
 
             $cuentaUsuario = Usuario::create([
-                'nombre_usuario' => "{$validated['nombre_estudiante']} {$validated['apellido_estudiante']}",
+                'nombre_usuario' => "{$est->nombre_estudiante} {$est->apellido_estudiante}",
                 'email_usuario' => $emailUsuario,
                 'password_usuario' => Hash::make($passwordTemporal),
                 'rol_usuario' => 'ESTUDIANTE',
@@ -193,6 +287,7 @@ class EstudianteController extends Controller
 
             AuditLogger::academico(AuditLogger::LEVEL_INFO, 'ESTUDIANTE_REGISTRADO', [
                 'id_estudiante' => $est->id_estudiante,
+                'codigo_eie' => $codigoEie,
                 'ci' => $validated['ci_estudiante'],
                 'tipo' => $validated['tipo_estudiante'],
             ], null, 'estudiante', $est->id_estudiante);
@@ -200,13 +295,16 @@ class EstudianteController extends Controller
             AuditLogger::auth(AuditLogger::LEVEL_INFO, 'CUENTA_ESTUDIANTE_CREADA', [
                 'id_usuario' => $cuentaUsuario->id_usuario,
                 'email' => $emailUsuario,
+                'codigo_eie' => $codigoEie,
                 'id_estudiante' => $est->id_estudiante,
             ], $cuentaUsuario->id_usuario);
 
             return [
-                'estudiante' => $est->load('militar'),
+                'estudiante' => $est->fresh()->load('militar'),
+                'codigo_eie' => $codigoEie,
                 'credenciales' => [
                     'id_usuario' => $cuentaUsuario->id_usuario,
+                    'codigo_eie' => $codigoEie,
                     'email_institucional' => $emailUsuario,
                     'password_temporal' => $passwordTemporal,
                     'rol' => 'ESTUDIANTE',
@@ -217,6 +315,8 @@ class EstudianteController extends Controller
 
         return response()->json([
             'message' => 'Estudiante matriculado y cuenta institucional creada con éxito.',
+            'codigo_eie' => $resultado['codigo_eie'],
+            'codigoMatricula' => $resultado['codigo_eie'],
             'data' => $resultado['estudiante'],
             'credenciales_iniciales' => $resultado['credenciales'],
         ], 201);
@@ -238,16 +338,28 @@ class EstudianteController extends Controller
     public function update(Request $request, $id)
     {
         $estudiante = Estudiante::findOrFail($id);
+        if ($request->filled('ci_estudiante')) {
+            $request->merge(['ci_estudiante' => $this->normalizeCi((string) $request->input('ci_estudiante'))]);
+        }
+        if ($request->filled('telefono_estudiante')) {
+            $telNorm = preg_replace('/\D/', '', preg_replace('/^\+?591\s*/', '', trim((string) $request->input('telefono_estudiante'))));
+            $request->merge(['telefono_estudiante' => $telNorm]);
+        }
+
         $validated = $request->validate([
-            'nombre_estudiante'   => ['sometimes','string','min:3','max:60','regex:/^[\p{L}\s]+$/u'],
-            'apellido_estudiante' => ['sometimes','string','min:3','max:60','regex:/^[\p{L}\s]+$/u'],
-            'ci_estudiante'       => 'sometimes|string|min:5|max:20|regex:/^\d{5,}(\s[A-Z]{2})?$/',
-            'telefono_estudiante' => 'nullable|string|min:7|max:20|regex:/^[0-9\+\-\s]{7,}$/',
+            'nombre_estudiante'   => ['sometimes', 'string', 'min:2', 'max:60', 'regex:/^[\p{L}\s]+$/u'],
+            'apellido_estudiante' => ['sometimes', 'string', 'min:2', 'max:60', 'regex:/^[\p{L}\s]+$/u'],
+            'ci_estudiante'       => ['sometimes', 'string', 'min:6', 'max:13', 'regex:/^\d{6,10}(\s[A-Z0-9]{2})?$/'],
+            'telefono_estudiante' => ['nullable', 'digits:8', 'regex:/^[67][0-9]{7}$/'],
             'email_estudiante'    => 'nullable|email|max:100',
-            'direccion_estudiante'=> 'nullable|string|max:150',
+            'direccion_estudiante'=> 'nullable|string|min:4|max:250',
             'tipo_estudiante'     => 'sometimes|in:Civil,Militar',
-            'grado_militar'       => 'nullable|string|max:40',
-            'unidad_militar'      => 'nullable|string|max:80',
+            'grado_militar'       => 'nullable|string|min:3|max:40',
+            'unidad_militar'      => 'nullable|string|min:3|max:80',
+        ], [
+            'ci_estudiante.regex'        => 'El CI debe tener entre 6 y 10 dígitos más complemento opcional de 2 caracteres.',
+            'telefono_estudiante.digits' => 'El celular debe tener exactamente 8 dígitos numéricos.',
+            'telefono_estudiante.regex'  => 'El celular debe tener 8 dígitos e iniciar con 6 o 7.',
         ]);
 
         DB::transaction(function () use ($estudiante, $validated) {
@@ -260,7 +372,7 @@ class EstudianteController extends Controller
                         [
                             'grado_militar'         => $validated['grado_militar'] ?? 'Oficial',
                             'unidad_militar'        => $validated['unidad_militar'] ?? 'Sin unidad',
-                            'id_militar_estudiante' => 'MIL-' . $estudiante->id_estudiante,
+                            'id_militar_estudiante' => $estudiante->militar?->id_militar_estudiante ?? ('MIL-' . $estudiante->id_estudiante),
                         ]
                     );
                 }
@@ -312,12 +424,14 @@ class EstudianteController extends Controller
             $estudiante->restore();
             $accion = 'reactivado';
         } else {
-            $estudiante->delete(); // soft delete
+            $estudiante->delete();
             $accion = 'dado de baja';
         }
 
         AuditLogger::academico(AuditLogger::LEVEL_INFO, 'ESTUDIANTE_BAJA_LOGICA', [
             'id_estudiante' => $id,
+            'nombre'        => "{$estudiante->nombre_estudiante} {$estudiante->apellido_estudiante}",
+            'ci'            => $estudiante->ci_estudiante,
             'accion'        => $accion,
         ], null, 'estudiante', $id);
 

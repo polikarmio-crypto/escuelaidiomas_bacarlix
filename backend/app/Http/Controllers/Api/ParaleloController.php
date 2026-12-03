@@ -15,16 +15,37 @@ class ParaleloController extends Controller
 {
     public function index(Request $request)
     {
-        $gestionActiva = Gestion::where('estado_gestion', 'Activa')->first();
+        $gestionActiva = Gestion::select(['id_gestion'])->where('estado_gestion', 'Activa')->first();
         $idGestion = $request->get('id_gestion', $gestionActiva ? $gestionActiva->id_gestion : null);
 
-        $query = Paralelo::with([
-            'nivel.programa.idioma',
-            'aula',
-            'horario',
-            'modalidad',
-            'docenteActual.docente',
-        ]);
+        $query = Paralelo::query()
+            ->select([
+                'id_paralelo',
+                'id_nivel',
+                'id_aula',
+                'id_horario',
+                'id_modalidad',
+                'id_gestion',
+                'codigo_paralelo',
+                'capacidad_maxima_paralelo',
+                'capacidad_minima_apertura',
+                'estado_paralelo',
+            ])
+            ->with([
+                'nivel:id_nivel,id_programa,nombre_nivel',
+                'nivel.programa:id_programa,id_idioma,nombre_programa',
+                'nivel.programa.idioma:id_idioma,nombre_idioma',
+                'aula:id_aula,nombre_aula',
+                'horario:id_horario,hora_inicio_horario,hora_fin_horario',
+                'modalidad:id_modalidad,nombre_modalidad',
+                'docenteActual.docente:id_docente,nombre_docente,apellido_docente',
+            ])
+            ->withCount([
+                'inscripciones as inscritos_activos_count' => function ($q) {
+                    $q->where('estado_inscripcion', 'Activa')->whereHas('estudiante');
+                },
+            ])
+            ->whereIn('estado_paralelo', ['Planificado', 'Abierto', 'En curso']);
 
         if ($idGestion) {
             $query->where('id_gestion', $idGestion);
@@ -42,8 +63,12 @@ class ParaleloController extends Controller
             });
         }
 
-        $paralelos = $query->get()->map(function ($p) {
+        $paralelos = $query->orderBy('id_paralelo')->get()->map(function ($p) {
             $docenteAsignado = $p->docenteActual;
+            $inscritos = (int) ($p->inscritos_activos_count ?? 0);
+            $capMax = $p->capacidad_maxima_paralelo;
+            $capEfectiva = ((int) ($capMax ?? 30)) > 0 ? (int) $capMax : 30;
+
             return [
                 'id_paralelo' => $p->id_paralelo,
                 'codigo_paralelo' => $p->codigo_paralelo,
@@ -55,15 +80,15 @@ class ParaleloController extends Controller
                 'horario' => $p->horario ? "{$p->horario->hora_inicio_horario} - {$p->horario->hora_fin_horario}" : 'Horario Regular',
                 'modalidad' => $p->modalidad ? $p->modalidad->nombre_modalidad : 'Presencial',
                 'docente_actual' => $docenteAsignado && $docenteAsignado->docente ? "{$docenteAsignado->docente->nombre_docente} {$docenteAsignado->docente->apellido_docente}" : 'Sin docente asignado',
-                'id_docente_actual' => $docenteAsignado ? $docenteAsignado->docente->id_docente : null,
+                'id_docente_actual' => ($docenteAsignado && $docenteAsignado->docente) ? $docenteAsignado->docente->id_docente : null,
                 'dias_en_aula' => $docenteAsignado ? $docenteAsignado->dias_en_aula : 0,
-                'inscritos' => $p->inscritos_count,
-                'inscripciones_count' => $p->inscritos_count,
-                'capacidad_maxima' => $p->capacidad_maxima_paralelo,
-                'capacidad_maxima_paralelo' => $p->capacidad_maxima_paralelo,
+                'inscritos' => $inscritos,
+                'inscripciones_count' => $inscritos,
+                'capacidad_maxima' => $capMax,
+                'capacidad_maxima_paralelo' => $capMax,
                 'capacidad_minima_apertura' => $p->capacidad_minima_apertura,
-                'cupo_disponible' => $p->tiene_cupo_disponible,
-                'cupos_disponibles' => max(0, (int)($p->capacidad_maxima_paralelo ?? 30) - (int)($p->inscritos_count ?? 0)),
+                'cupo_disponible' => $inscritos < $capEfectiva,
+                'cupos_disponibles' => max(0, $capEfectiva - $inscritos),
                 'estado' => $p->estado_paralelo,
                 'estado_paralelo' => $p->estado_paralelo,
             ];
@@ -80,9 +105,14 @@ class ParaleloController extends Controller
             'id_horario' => 'required|exists:horario,id_horario',
             'id_modalidad' => 'required|exists:modalidad,id_modalidad',
             'id_gestion' => 'required|exists:gestion,id_gestion',
-            'codigo_paralelo' => ['required', 'string', 'min:5', 'max:20', 'regex:/^[A-Za-z0-9\-\_]{5,}$/'],
+            'codigo_paralelo' => ['required', 'string', 'min:5', 'max:20', 'regex:/^[A-Za-z0-9\-\_]{5,20}$/'],
             'capacidad_maxima_paralelo' => 'nullable|integer|min:5|max:60',
+            'capacidad_minima_apertura' => 'nullable|integer|min:1|max:30',
             'id_docente_inicial' => 'nullable|exists:docente,id_docente',
+        ], [
+            'codigo_paralelo.min'   => 'El código del paralelo debe tener entre 5 y 20 caracteres.',
+            'codigo_paralelo.max'   => 'El código del paralelo no debe exceder 20 caracteres.',
+            'codigo_paralelo.regex' => 'El código solo admite letras, números, guiones y guiones bajos.',
         ]);
 
         $solapamiento = Paralelo::where('id_gestion', $validated['id_gestion'])
@@ -225,12 +255,20 @@ class ParaleloController extends Controller
 
     public function bajaLogica($id)
     {
-        $paralelo = Paralelo::findOrFail($id);
-        $nuevo = ($paralelo->estado_paralelo === 'Abierto' || $paralelo->estado_paralelo === 'En curso') ? 'Inactivo' : 'Abierto';
-        $paralelo->update(['estado_paralelo' => $nuevo]);
+        $paralelo = Paralelo::withTrashed()->findOrFail($id);
+        if ($paralelo->trashed() || $paralelo->estado_paralelo === 'Inactivo' || $paralelo->estado_paralelo === 'Cancelado') {
+            $paralelo->restore();
+            $paralelo->update(['estado_paralelo' => 'Abierto']);
+            $nuevo = 'Abierto';
+        } else {
+            $paralelo->update(['estado_paralelo' => 'Inactivo']);
+            $paralelo->delete();
+            $nuevo = 'Inactivo';
+        }
 
         AuditLogger::academico(AuditLogger::LEVEL_WARNING, 'PARALELO_BAJA_LOGICA', [
             'id_paralelo' => $paralelo->id_paralelo,
+            'codigo' => $paralelo->codigo_paralelo,
             'nuevo_estado' => $nuevo,
         ], null, 'paralelo', $paralelo->id_paralelo);
 
@@ -243,9 +281,9 @@ class ParaleloController extends Controller
 
     public function destroy($id)
     {
-        $paralelo = Paralelo::findOrFail($id);
+        $paralelo = Paralelo::withTrashed()->findOrFail($id);
 
-        if ($paralelo->estado_paralelo !== 'Inactivo' && $paralelo->estado_paralelo !== 'Cancelado') {
+        if ($paralelo->estado_paralelo !== 'Inactivo' && $paralelo->estado_paralelo !== 'Cancelado' && !$paralelo->trashed()) {
             return response()->json([
                 'error' => 'No se puede ejecutar una baja física sin antes dar de baja lógica al paralelo.'
             ], 422);
@@ -261,7 +299,7 @@ class ParaleloController extends Controller
 
         DB::transaction(function () use ($paralelo) {
             $paralelo->asignacionesDocente()->delete();
-            $paralelo->delete();
+            $paralelo->forceDelete();
         });
 
         AuditLogger::academico(AuditLogger::LEVEL_CRITICAL, 'PARALELO_ELIMINADO_DEFINITIVO', [
