@@ -57,6 +57,13 @@ Captura de pantalla*.jpg
 *.swo
 .DS_Store
 Thumbs.db
+*.tsbuildinfo
 *.jpg
 *.png
 *.jpeg
+
+backups/*.sql
+!backups/.gitkeep
+
+GUIA_DEFENSA_SABADO.md
+GUIA_BD_CONSOLA.md
