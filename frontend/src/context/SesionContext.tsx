@@ -130,36 +130,37 @@ interface AuthRoleContextType {
 
 const AuthRoleContext = createContext<AuthRoleContextType | undefined>(undefined);
 
+function ensureFetchAuthPatched() {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as { __eieFetchPatched?: boolean };
+  if (w.__eieFetchPatched) return;
+  w.__eieFetchPatched = true;
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
+    if (url.includes('/api/v1/')) {
+      try {
+        const token = sessionStorage.getItem('eie_token');
+        if (token) {
+          const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+          if (!headers.has('Authorization')) {
+            headers.set('Authorization', `Bearer ${token}`);
+          }
+          return originalFetch(input, { ...init, headers });
+        }
+      } catch (e) {}
+    }
+    return originalFetch(input, init);
+  };
+}
+
+ensureFetchAuthPatched();
+
 export function AuthRoleProvider({ children }: { children: React.ReactNode }) {
+  ensureFetchAuthPatched();
   const [autenticado, setAutenticado] = useState(false);
   const [rolActivo, setRolActivo] = useState<RolUsuario>('ESTUDIANTE');
   const [usuarioPersonalizado, setUsuarioPersonalizado] = useState<Partial<UsuarioActual> | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const w = window as unknown as { __eieFetchPatched?: boolean };
-      if (!w.__eieFetchPatched) {
-        w.__eieFetchPatched = true;
-        const originalFetch = window.fetch.bind(window);
-        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
-          if (url.includes('/api/v1/')) {
-            try {
-              const token = sessionStorage.getItem('eie_token');
-              if (token) {
-                const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
-                if (!headers.has('Authorization')) {
-                  headers.set('Authorization', `Bearer ${token}`);
-                }
-                return originalFetch(input, { ...init, headers });
-              }
-            } catch (e) {}
-          }
-          return originalFetch(input, init);
-        };
-      }
-    }
-  }, []);
 
   useEffect(() => {
     try {
