@@ -8,14 +8,35 @@ use App\Models\AlmacenLibro;
 use App\Models\MovimientoAlmacen;
 use App\Models\PedidoReposicion;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AlmacenController extends Controller
 {
-    public function stock()
+    public function stock(Request $request)
     {
-        $inventario = AlmacenLibro::query()
+        $baseQuery = AlmacenLibro::query()
+            ->where('estado_almacen', '!=', 'Inactivo')
+            ->whereHas('libro', fn ($q) => $q->where('estado_libro', 'Activo'));
+
+        $agg = (clone $baseQuery)
+            ->selectRaw('
+                COUNT(*) as total_titulos,
+                COALESCE(SUM(stock_actual_almacen), 0) as total_unidades,
+                COUNT(*) FILTER (WHERE stock_actual_almacen <= punto_reorden_almacen) as bajo_rop,
+                COUNT(*) FILTER (WHERE stock_actual_almacen <= stock_minimo_almacen) as alerta_critica
+            ')
+            ->first();
+
+        $resumen = [
+            'total_titulos'  => (int) ($agg->total_titulos ?? 0),
+            'total_unidades' => (int) ($agg->total_unidades ?? 0),
+            'bajo_rop'       => (int) ($agg->bajo_rop ?? 0),
+            'alerta_critica' => (int) ($agg->alerta_critica ?? 0),
+        ];
+
+        $query = AlmacenLibro::query()
             ->select([
                 'id_almacen_libro',
                 'id_libro',
@@ -25,7 +46,7 @@ class AlmacenController extends Controller
                 'stock_maximo_almacen',
             ])
             ->where('estado_almacen', '!=', 'Inactivo')
-            ->whereHas('libro', fn($q) => $q->where('estado_libro', 'Activo'))
+            ->whereHas('libro', fn ($q) => $q->where('estado_libro', 'Activo'))
             ->with([
                 'libro:id_libro,id_nivel,numero_libro,nombre_libro',
                 'libro.nivel:id_nivel,id_programa,nombre_nivel',
@@ -41,61 +62,67 @@ class AlmacenController extends Controller
                 'pedidosReposicion as pedidos_pendientes_count' => function ($q) {
                     $q->whereRaw("LOWER(estado_pedido) NOT IN ('recibido', 'recibida', 'completado', 'completada', 'cancelado', 'cancelada')");
                 },
-            ])
-            ->orderBy('id_almacen_libro')
-            ->get()
-            ->map(function ($item) {
-                $porcentajeStock = $item->stock_maximo_almacen > 0
-                    ? round(($item->stock_actual_almacen / $item->stock_maximo_almacen) * 100, 1)
-                    : 0;
-                $ordenActiva = $item->pedidosReposicion->first();
-                $stockObjetivo = max($item->stock_maximo_almacen, $item->punto_reorden_almacen * 2, 1);
-                $deficitReal = max(1, $stockObjetivo - $item->stock_actual_almacen);
-                $loteOptimoEoq = max(1, (int) round(sqrt(2 * max(1, $item->punto_reorden_almacen) * 12)));
+            ]);
 
-                return [
-                    'id_almacen_libro'      => $item->id_almacen_libro,
-                    'id_libro'              => $item->id_libro,
-                    'libro'                 => $item->libro?->nombre_libro ?? 'Libro',
-                    'numero_libro'          => $item->libro?->numero_libro ?? 0,
-                    'nivel'                 => $item->libro?->nivel?->nombre_nivel ?? 'Nivel',
-                    'programa'              => $item->libro?->nivel?->programa?->nombre_programa ?? 'Programa',
-                    'idioma'                => $item->libro?->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma',
-                    'stock_actual'          => $item->stock_actual_almacen,
-                    'punto_reorden_rop'     => $item->punto_reorden_almacen,
-                    'stock_minimo'          => $item->stock_minimo_almacen,
-                    'stock_maximo'          => $item->stock_maximo_almacen,
-                    'porcentaje_stock'      => $porcentajeStock,
-                    'requiere_reposicion'   => $item->requiere_reposicion,
-                    'alerta_critica'        => $item->stock_actual_almacen <= $item->stock_minimo_almacen,
-                    'pedidos_pendientes'    => (int) ($item->pedidos_pendientes_count ?? 0),
-                    'orden_activa'          => $ordenActiva ? [
-                        'id_pedido'       => $ordenActiva->id_pedido,
-                        'estado_pedido'   => $ordenActiva->estado_pedido,
-                        'cantidad_pedido' => $ordenActiva->cantidad_pedido,
-                    ] : null,
-                    'deficit_real'          => $deficitReal,
-                    'lote_optimo_eoq'       => $loteOptimoEoq,
-                    'sugerencia_pedido'     => max($loteOptimoEoq, $deficitReal),
-                ];
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->whereHas('libro', function ($l) use ($search) {
+                    $l->where('nombre_libro', 'ilike', "%{$search}%")
+                      ->orWhereHas('nivel', fn ($n) => $n->where('nombre_nivel', 'ilike', "%{$search}%"))
+                      ->orWhereHas('nivel.programa.idioma', fn ($i) => $i->where('nombre_idioma', 'ilike', "%{$search}%"));
+                });
             });
+        }
 
-        $resumen = [
-            'total_titulos'         => $inventario->count(),
-            'total_unidades'        => $inventario->sum('stock_actual'),
-            'bajo_rop'              => $inventario->where('requiere_reposicion', true)->count(),
-            'alerta_critica'        => $inventario->where('alerta_critica', true)->count(),
-        ];
+        $query->orderBy('id_almacen_libro');
+
+        $paginated = BatchPaginator::paginate($query, $request, function ($item) {
+            $porcentajeStock = $item->stock_maximo_almacen > 0
+                ? round(($item->stock_actual_almacen / $item->stock_maximo_almacen) * 100, 1)
+                : 0;
+            $ordenActiva = $item->pedidosReposicion->first();
+            $stockObjetivo = max($item->stock_maximo_almacen, $item->punto_reorden_almacen * 2, 1);
+            $deficitReal = max(1, $stockObjetivo - $item->stock_actual_almacen);
+            $loteOptimoEoq = max(1, (int) round(sqrt(2 * max(1, $item->punto_reorden_almacen) * 12)));
+
+            return [
+                'id_almacen_libro'    => $item->id_almacen_libro,
+                'id_libro'            => $item->id_libro,
+                'libro'               => $item->libro?->nombre_libro ?? 'Libro',
+                'numero_libro'        => $item->libro?->numero_libro ?? 0,
+                'nivel'               => $item->libro?->nivel?->nombre_nivel ?? 'Nivel',
+                'programa'            => $item->libro?->nivel?->programa?->nombre_programa ?? 'Programa',
+                'idioma'              => $item->libro?->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma',
+                'stock_actual'        => $item->stock_actual_almacen,
+                'punto_reorden_rop'   => $item->punto_reorden_almacen,
+                'stock_minimo'        => $item->stock_minimo_almacen,
+                'stock_maximo'        => $item->stock_maximo_almacen,
+                'porcentaje_stock'    => $porcentajeStock,
+                'requiere_reposicion' => $item->requiere_reposicion,
+                'alerta_critica'      => $item->stock_actual_almacen <= $item->stock_minimo_almacen,
+                'pedidos_pendientes'  => (int) ($item->pedidos_pendientes_count ?? 0),
+                'orden_activa'        => $ordenActiva ? [
+                    'id_pedido'       => $ordenActiva->id_pedido,
+                    'estado_pedido'   => $ordenActiva->estado_pedido,
+                    'cantidad_pedido' => $ordenActiva->cantidad_pedido,
+                ] : null,
+                'deficit_real'        => $deficitReal,
+                'lote_optimo_eoq'     => $loteOptimoEoq,
+                'sugerencia_pedido'   => max($loteOptimoEoq, $deficitReal),
+            ];
+        });
 
         return response()->json([
-            'resumen'    => $resumen,
-            'inventario' => $inventario,
+            'resumen' => $resumen,
+            'data'    => $paginated['data'],
+            'meta'    => $paginated['meta'],
         ]);
     }
 
-    public function alertasRop()
+    public function alertasRop(Request $request)
     {
-        $alertas = AlmacenLibro::bajoPuntoReorden()
+        $query = AlmacenLibro::bajoPuntoReorden()
             ->select([
                 'id_almacen_libro',
                 'id_libro',
@@ -105,7 +132,7 @@ class AlmacenController extends Controller
                 'stock_maximo_almacen',
             ])
             ->where('estado_almacen', '!=', 'Inactivo')
-            ->whereHas('libro', fn($q) => $q->where('estado_libro', 'Activo'))
+            ->whereHas('libro', fn ($q) => $q->where('estado_libro', 'Activo'))
             ->with([
                 'libro:id_libro,id_nivel,nombre_libro',
                 'libro.nivel:id_nivel,id_programa',
@@ -117,41 +144,42 @@ class AlmacenController extends Controller
                       ->orderByDesc('id_pedido');
                 },
             ])
-            ->orderBy('id_almacen_libro')
-            ->get()
-            ->map(function ($item) {
-                $deficit = max(1, $item->punto_reorden_almacen - $item->stock_actual_almacen);
-                $esCritico = $item->stock_actual_almacen <= $item->stock_minimo_almacen;
-                $ordenActiva = $item->pedidosReposicion->first();
-                $stockObjetivo = max($item->stock_maximo_almacen, $item->punto_reorden_almacen * 2, 1);
-                $deficitReal = max(1, $stockObjetivo - $item->stock_actual_almacen);
-                $loteOptimoEoq = max(1, (int) round(sqrt(2 * max(1, $item->punto_reorden_almacen) * 12)));
+            ->orderBy('id_almacen_libro');
 
-                return [
-                    'id_almacen_libro'   => $item->id_almacen_libro,
-                    'id_libro'           => $item->id_libro,
-                    'libro'              => $item->libro?->nombre_libro ?? 'Libro',
-                    'idioma'             => $item->libro?->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma',
-                    'stock_actual'       => $item->stock_actual_almacen,
-                    'punto_reorden'      => $item->punto_reorden_almacen,
-                    'stock_minimo'       => $item->stock_minimo_almacen,
-                    'stock_maximo'       => $item->stock_maximo_almacen,
-                    'deficit_unidades'   => $deficit,
-                    'deficit_real'       => $deficitReal,
-                    'lote_optimo_eoq'    => $loteOptimoEoq,
-                    'nivel_alerta'       => $esCritico ? 'CRÍTICO' : 'ADVERTENCIA',
-                    'sugerencia_pedido'  => max($loteOptimoEoq, $deficitReal),
-                    'orden_activa'       => $ordenActiva ? [
-                        'id_pedido'       => $ordenActiva->id_pedido,
-                        'estado_pedido'   => $ordenActiva->estado_pedido,
-                        'cantidad_pedido' => $ordenActiva->cantidad_pedido,
-                    ] : null,
-                ];
-            });
+        $paginated = BatchPaginator::paginate($query, $request, function ($item) {
+            $deficit = max(1, $item->punto_reorden_almacen - $item->stock_actual_almacen);
+            $esCritico = $item->stock_actual_almacen <= $item->stock_minimo_almacen;
+            $ordenActiva = $item->pedidosReposicion->first();
+            $stockObjetivo = max($item->stock_maximo_almacen, $item->punto_reorden_almacen * 2, 1);
+            $deficitReal = max(1, $stockObjetivo - $item->stock_actual_almacen);
+            $loteOptimoEoq = max(1, (int) round(sqrt(2 * max(1, $item->punto_reorden_almacen) * 12)));
+
+            return [
+                'id_almacen_libro'  => $item->id_almacen_libro,
+                'id_libro'          => $item->id_libro,
+                'libro'             => $item->libro?->nombre_libro ?? 'Libro',
+                'idioma'            => $item->libro?->nivel?->programa?->idioma?->nombre_idioma ?? 'Idioma',
+                'stock_actual'      => $item->stock_actual_almacen,
+                'punto_reorden'     => $item->punto_reorden_almacen,
+                'stock_minimo'      => $item->stock_minimo_almacen,
+                'stock_maximo'      => $item->stock_maximo_almacen,
+                'deficit_unidades'  => $deficit,
+                'deficit_real'      => $deficitReal,
+                'lote_optimo_eoq'   => $loteOptimoEoq,
+                'nivel_alerta'      => $esCritico ? 'CRÍTICO' : 'ADVERTENCIA',
+                'sugerencia_pedido' => max($loteOptimoEoq, $deficitReal),
+                'orden_activa'      => $ordenActiva ? [
+                    'id_pedido'       => $ordenActiva->id_pedido,
+                    'estado_pedido'   => $ordenActiva->estado_pedido,
+                    'cantidad_pedido' => $ordenActiva->cantidad_pedido,
+                ] : null,
+            ];
+        });
 
         return response()->json([
-            'total_alertas' => $alertas->count(),
-            'alertas'       => $alertas,
+            'total_alertas' => $paginated['meta']['total'],
+            'data'          => $paginated['data'],
+            'meta'          => $paginated['meta'],
         ]);
     }
 
@@ -233,14 +261,14 @@ class AlmacenController extends Controller
         }
     }
 
-    public function kardex($idAlmacenLibro)
+    public function kardex(Request $request, $idAlmacenLibro)
     {
         $almacen = AlmacenLibro::query()
             ->select(['id_almacen_libro', 'id_libro', 'stock_actual_almacen'])
             ->with(['libro:id_libro,nombre_libro'])
             ->findOrFail($idAlmacenLibro);
 
-        $movimientos = MovimientoAlmacen::query()
+        $query = MovimientoAlmacen::query()
             ->select([
                 'id_movimiento',
                 'id_almacen_libro',
@@ -253,13 +281,12 @@ class AlmacenController extends Controller
             ->where('id_almacen_libro', $idAlmacenLibro)
             ->with('paralelo:id_paralelo,codigo_paralelo')
             ->orderByDesc('fecha_movimiento')
-            ->orderByDesc('id_movimiento')
-            ->paginate(30);
+            ->orderByDesc('id_movimiento');
 
         return response()->json([
             'libro'        => $almacen->libro?->nombre_libro ?? 'Libro',
             'stock_actual' => $almacen->stock_actual_almacen,
-            'movimientos'  => $movimientos,
+            'movimientos'  => BatchPaginator::paginate($query, $request),
         ]);
     }
 
@@ -377,12 +404,18 @@ class AlmacenController extends Controller
             $query->where('estado_pedido', $request->estado);
         }
 
-        $perPage = min(max((int) $request->get('per_page', 100), 1), 200);
-        $pedidos = $query
-            ->orderByDesc('fecha_pedido')
-            ->orderByDesc('id_pedido')
-            ->paginate($perPage);
-        return response()->json($pedidos);
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('estado_pedido', 'ilike', "%{$search}%")
+                    ->orWhereHas('almacenLibro.libro', fn ($l) => $l->where('nombre_libro', 'ilike', "%{$search}%"));
+            });
+        }
+
+        $query->orderByDesc('fecha_pedido')
+            ->orderByDesc('id_pedido');
+
+        return response()->json(BatchPaginator::paginate($query, $request));
     }
 
     public function bajaLogica($id)
