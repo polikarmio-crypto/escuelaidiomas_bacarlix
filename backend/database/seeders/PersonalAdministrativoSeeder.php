@@ -97,18 +97,6 @@ class PersonalAdministrativoSeeder extends Seeder
             $emailLower = strtolower(trim($u->email_usuario));
             [$grado, $nombres, $apellidos] = $this->separarGradoYNombre($u->nombre_usuario);
 
-            $ciDefault = $ciPorEmail[$emailLower] ?? (string) (3000000 + ($u->id_usuario * 137));
-            while (PersonalAdministrativo::withTrashed()->where('ci', $ciDefault)->exists()) {
-                $ciDefault = (string) ((int) $ciDefault + 1);
-            }
-            $telDefault = $telPorEmail[$emailLower] ?? ('7' . str_pad((string) (100000 + $u->id_usuario * 73), 7, '0', STR_PAD_LEFT));
-            $areaDefault = $areaPorEmail[$emailLower] ?? match ($rolNorm) {
-                'administrador'  => 'Dirección General',
-                'jefe_academico' => 'Jefatura Académica',
-                'cajero'         => 'Ventanilla Recaudaciones',
-                'almacenero'     => 'Almacén de Textos',
-            };
-
             $existente = PersonalAdministrativo::withTrashed()
                 ->where('usuario_id', $u->id_usuario)
                 ->orWhereRaw('LOWER(email) = ?', [$emailLower])
@@ -124,6 +112,18 @@ class PersonalAdministrativoSeeder extends Seeder
                     'estado'     => $u->estado_usuario === 'Activo' ? 'activo' : 'baja',
                 ]);
             } else {
+                $ciDefault = $ciPorEmail[$emailLower] ?? (string) (3000000 + ($u->id_usuario * 137));
+                while (PersonalAdministrativo::withTrashed()->where('ci', $ciDefault)->exists()) {
+                    $ciDefault = (string) ((int) $ciDefault + 1);
+                }
+                $telDefault = $telPorEmail[$emailLower] ?? ('7' . str_pad((string) (100000 + $u->id_usuario * 73), 7, '0', STR_PAD_LEFT));
+                $areaDefault = $areaPorEmail[$emailLower] ?? match ($rolNorm) {
+                    'administrador'  => 'Dirección General',
+                    'jefe_academico' => 'Jefatura Académica',
+                    'cajero'         => 'Ventanilla Recaudaciones',
+                    'almacenero'     => 'Almacén de Textos',
+                };
+
                 PersonalAdministrativo::create([
                     'usuario_id'    => $u->id_usuario,
                     'nombres'       => $nombres,
@@ -313,6 +313,14 @@ class PersonalAdministrativoSeeder extends Seeder
         ];
 
         foreach ($poolPorRol as $rol => $candidatos) {
+            $rolUsuarioCanonico = match ($rol) {
+                'administrador'  => 'ADMIN',
+                'jefe_academico' => 'JEFE_ACADEMICO',
+                'cajero'         => 'CAJERO',
+                'almacenero'     => 'ALMACENERO',
+                default          => strtoupper($rol),
+            };
+
             $activosActuales = PersonalAdministrativo::where('rol', $rol)
                 ->where('estado', 'activo')
                 ->count();
@@ -322,39 +330,56 @@ class PersonalAdministrativoSeeder extends Seeder
                     break;
                 }
 
-                $yaExiste = PersonalAdministrativo::withTrashed()
-                    ->whereRaw('LOWER(email) = ?', [strtolower($item['email'])])
-                    ->orWhere('ci', $item['ci'])
-                    ->exists();
-
-                if ($yaExiste) {
-                    continue;
-                }
-
+                $emailLower = strtolower($item['email']);
                 $nombreCompleto = trim(($item['grado_cargo'] ? $item['grado_cargo'] . ' ' : '') . $item['nombres'] . ' ' . $item['apellidos']);
 
                 $usuario = Usuario::firstOrCreate(
-                    ['email_usuario' => strtolower($item['email'])],
+                    ['email_usuario' => $emailLower],
                     [
                         'nombre_usuario'   => $nombreCompleto,
                         'password_usuario' => $passwordOperativo,
-                        'rol_usuario'      => strtoupper($rol),
+                        'rol_usuario'      => $rolUsuarioCanonico,
                         'estado_usuario'   => 'Activo',
                     ]
                 );
 
-                PersonalAdministrativo::create([
-                    'usuario_id'    => $usuario->id_usuario,
-                    'nombres'       => $item['nombres'],
-                    'apellidos'     => $item['apellidos'],
-                    'grado_cargo'   => $item['grado_cargo'],
-                    'ci'            => $item['ci'],
-                    'telefono'      => $item['telefono'],
-                    'email'         => strtolower($item['email']),
-                    'rol'           => $rol,
-                    'area_asignada' => $item['area_asignada'],
-                    'estado'        => 'activo',
-                ]);
+                if ($usuario->rol_usuario !== $rolUsuarioCanonico) {
+                    $usuario->update(['rol_usuario' => $rolUsuarioCanonico]);
+                }
+
+                $existente = PersonalAdministrativo::withTrashed()
+                    ->whereRaw('LOWER(email) = ?', [$emailLower])
+                    ->orWhere('ci', $item['ci'])
+                    ->first();
+
+                if ($existente) {
+                    if ($existente->trashed()) {
+                        $existente->restore();
+                    }
+                    $existente->update([
+                        'usuario_id'    => $usuario->id_usuario,
+                        'nombres'       => $item['nombres'],
+                        'apellidos'     => $item['apellidos'],
+                        'grado_cargo'   => $item['grado_cargo'],
+                        'telefono'      => $item['telefono'],
+                        'rol'           => $rol,
+                        'area_asignada' => $item['area_asignada'],
+                        'estado'        => 'activo',
+                    ]);
+                } else {
+                    PersonalAdministrativo::create([
+                        'usuario_id'    => $usuario->id_usuario,
+                        'nombres'       => $item['nombres'],
+                        'apellidos'     => $item['apellidos'],
+                        'grado_cargo'   => $item['grado_cargo'],
+                        'ci'            => $item['ci'],
+                        'telefono'      => $item['telefono'],
+                        'email'         => $emailLower,
+                        'rol'           => $rol,
+                        'area_asignada' => $item['area_asignada'],
+                        'estado'        => 'activo',
+                    ]);
+                }
 
                 $activosActuales++;
             }

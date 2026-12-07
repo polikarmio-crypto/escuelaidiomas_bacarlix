@@ -66,12 +66,12 @@ export function TacticalPageLoader({
           </div>
 
           <div className="space-y-1 w-full min-w-0">
-            <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 bg-[#1B3B2B]/10 dark:bg-[#F59E0B]/15 border border-[#1B3B2B]/25 dark:border-[#F59E0B]/35 text-[10px] sm:text-[10.5px] font-mono font-bold tracking-wider text-[#1B3B2B] dark:text-[#F59E0B] uppercase max-w-full truncate">
+            <div className="inline-flex items-center justify-center gap-1.5 px-2.5 py-0.5 bg-[#1B3B2B]/10 dark:bg-[#F59E0B]/15 border border-[#1B3B2B]/25 dark:border-[#F59E0B]/35 text-xs sm:text-xs font-mono font-bold tracking-wider text-[#1B3B2B] dark:text-[#F59E0B] uppercase max-w-full truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-[#F59E0B] animate-pulse shrink-0" />
               <span className="truncate">SACA // CARGANDO MÓDULO {label}</span>
             </div>
 
-            <p className="text-[11px] font-sans font-semibold text-[#4B524E] dark:text-zinc-300 truncate">
+            <p className="text-xs font-sans font-semibold text-[#4B524E] dark:text-zinc-300 truncate">
               Escuela de Idiomas del Ejército · CEDMIL
             </p>
           </div>
@@ -80,7 +80,7 @@ export function TacticalPageLoader({
             <div className="h-1.5 w-full bg-[#EAE8E1] dark:bg-[#181E1B] border border-[#D4D4D0] dark:border-[#242B27] overflow-hidden relative">
               <div className="tactical-progress-sweep h-full w-2/5 bg-gradient-to-r from-[#1B3B2B] via-[#D97706] to-[#1B3B2B] dark:from-[#4D6B53] dark:via-[#F59E0B] dark:to-[#4D6B53]" />
             </div>
-            <div className="flex items-center justify-between text-[9.5px] font-mono text-[#727A75] dark:text-zinc-400 uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs font-mono text-[#727A75] dark:text-zinc-400 uppercase tracking-wider">
               <span>DESPLEGANDO INTERFAZ</span>
               <span className="text-[#1B3B2B] dark:text-emerald-400 font-bold">EN LÍNEA</span>
             </div>

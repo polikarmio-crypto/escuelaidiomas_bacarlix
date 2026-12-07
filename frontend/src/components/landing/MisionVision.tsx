@@ -44,7 +44,7 @@ export default function MisionVision() {
                     <Shield className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
+                    <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
                       DECRETO DOCTRINARIO
                     </span>
                     <h3 className="text-2xl font-black text-[#111312] dark:text-white font-display uppercase">
@@ -79,7 +79,7 @@ export default function MisionVision() {
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <div className="mt-6 pt-4 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-xs font-mono text-zinc-500">
               <span>CEDMIL • COMANDO GENERAL</span>
               <span className="text-[#1B3B2B] dark:text-[#74c69d] font-bold">FUNCIÓN CONSTITUCIONAL</span>
             </div>
@@ -104,7 +104,7 @@ export default function MisionVision() {
                     <Target className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
+                    <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
                       VISIÓN MILITAR
                     </span>
                     <h3 className="text-2xl font-black text-[#111312] dark:text-white font-display uppercase">
@@ -138,7 +138,7 @@ export default function MisionVision() {
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <div className="mt-6 pt-4 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-xs font-mono text-zinc-500">
               <span>LIDERAZGO &bull; COMPETITIVIDAD</span>
               <span className="text-[#D97706] dark:text-[#F59E0B] font-bold">EXCELENCIA GLOBAL</span>
             </div>

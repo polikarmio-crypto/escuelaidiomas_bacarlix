@@ -8,6 +8,7 @@ use App\Models\Estudiante;
 use App\Models\EstudianteMilitar;
 use App\Models\Usuario;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -122,18 +123,31 @@ class EstudianteController extends Controller
             }
         }
 
-        $perPage = min(max((int) $request->get('per_page', 20), 1), 500);
-
-        $paginator = $query
-            ->orderBy('apellido_estudiante')
+        $query->orderBy('apellido_estudiante')
             ->orderBy('nombre_estudiante')
-            ->orderBy('id_estudiante')
-            ->paginate($perPage);
+            ->orderBy('id_estudiante');
+
+        $paginated = BatchPaginator::paginate($query, $request);
+
+        $estIdsPagina = $paginated['data']->pluck('id_estudiante')->all();
+        $asistenciasPorEst = [];
+        if (!empty($estIdsPagina)) {
+            $asistRows = DB::table('asistencia')
+                ->selectRaw("id_estudiante, COUNT(*) as total, COUNT(*) FILTER (WHERE estado_asistencia IN ('Presente', 'Atraso')) as presentes")
+                ->whereIn('id_estudiante', $estIdsPagina)
+                ->groupBy('id_estudiante')
+                ->get();
+            foreach ($asistRows as $ar) {
+                $asistenciasPorEst[(int) $ar->id_estudiante] = $ar->total > 0
+                    ? round(((int) $ar->presentes / (int) $ar->total) * 100, 1)
+                    : null;
+            }
+        }
 
         $mejoresData = CalificacionController::obtenerMejoresPorIdioma();
         $mejoresPorEstudiante = $mejoresData['por_estudiante'];
 
-        $paginator->getCollection()->transform(function ($est) use ($necesitaNotas, $mejoresPorEstudiante) {
+        $paginated['data'] = $paginated['data']->map(function ($est) use ($necesitaNotas, $mejoresPorEstudiante, $asistenciasPorEst) {
             $actIns = $est->inscripciones->where('estado_inscripcion', 'Activa')->first() ?? $est->inscripciones->first();
             $paralelo = $actIns?->paralelo;
             $nivel = $paralelo?->nivel;
@@ -187,18 +201,18 @@ class EstudianteController extends Controller
                 'idiomas_inscritos' => $est->inscripciones->map(function ($ins) {
                     return $ins->paralelo?->nivel?->programa?->idioma?->nombre_idioma;
                 })->filter()->unique()->values()->toArray(),
-                'telefono'        => $est->telefono_estudiante ?? '+591 70000000',
-                'correo'          => $est->email_estudiante ?? 'alumno@ejercito.mil.bo',
+                'telefono'        => $est->telefono_estudiante ?: 'N/A',
+                'correo'          => $est->email_estudiante ?: 'N/A',
                 'estado'          => ($actIns && $actIns->estado_inscripcion === 'Concluida') ? 'INACTIVO' : 'ACTIVO',
-                'asistencia'      => $actIns ? 95 : null,
+                'asistencia'      => $asistenciasPorEst[(int) $est->id_estudiante] ?? null,
                 'promedio'        => $nota,
                 'fecha_nacimiento_estudiante' => $est->fecha_nacimiento_estudiante ? $est->fecha_nacimiento_estudiante->format('Y-m-d') : null,
-                'direccion_estudiante'        => $est->direccion_estudiante,
+                'direccion_estudiante'        => $est->direccion_estudiante ?: 'N/A',
                 'militar'                     => $est->militar,
             ];
-        });
+        })->values();
 
-        return response()->json($paginator);
+        return response()->json($paginated);
     }
 
     public function store(Request $request)
@@ -324,13 +338,34 @@ class EstudianteController extends Controller
 
     public function show($id)
     {
-        $estudiante = Estudiante::with([
-            'militar',
-            'inscripciones.paralelo.nivel.programa.idioma',
-            'inscripciones.librosAvance.libro',
-            'inscripciones.librosAvance.evaluacion.docenteCalificador',
-            'pagos.tipoPago',
-        ])->findOrFail($id);
+        $estudiante = Estudiante::query()
+            ->select([
+                'id_estudiante',
+                'codigo_eie',
+                'ci_estudiante',
+                'nombre_estudiante',
+                'apellido_estudiante',
+                'fecha_nacimiento_estudiante',
+                'telefono_estudiante',
+                'email_estudiante',
+                'direccion_estudiante',
+                'tipo_estudiante',
+            ])
+            ->with([
+                'militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                'inscripciones:id_inscripcion,id_estudiante,id_paralelo,fecha_inscripcion,estado_inscripcion',
+                'inscripciones.paralelo:id_paralelo,id_nivel,codigo_paralelo',
+                'inscripciones.paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                'inscripciones.paralelo.nivel.programa:id_programa,id_idioma,nombre_programa',
+                'inscripciones.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                'inscripciones.librosAvance:id_inscripcion_libro,id_inscripcion,id_libro,estado_libro',
+                'inscripciones.librosAvance.libro:id_libro,numero_libro,nombre_libro',
+                'inscripciones.librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_final_libro,id_docente_calificador',
+                'inscripciones.librosAvance.evaluacion.docenteCalificador:id_docente,nombre_docente,apellido_docente',
+                'pagos:id_pago,numero_recibo,id_estudiante,id_tipo_pago,monto_pago,metodo_pago,estado_pago,observacion_pago,fecha_pago',
+                'pagos.tipoPago:id_tipo_pago,nombre_tipo_pago',
+            ])
+            ->findOrFail($id);
 
         return response()->json($estudiante);
     }

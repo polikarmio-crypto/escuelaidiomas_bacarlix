@@ -26,7 +26,6 @@ import {
   Printer
 } from 'lucide-react';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
 import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
@@ -60,23 +59,20 @@ interface EstudianteItem {
 }
 
 export default function EstudiantesPage() {
-  const { esJefeAcademico, esAdmin, rolConfig } = useAuthRole();
-  const puedeAdministrar = esJefeAcademico || esAdmin;
+  const { esJefeAcademico, esAdmin, esSecretaria, hidratado, autenticado, token, rolConfig } = useAuthRole();
+  const puedeAdministrar = esJefeAcademico || esAdmin || esSecretaria;
 
-  const { pageSize, ready: paginationReady, containerRef } = useDynamicPagination({
-    rowHeight: 56,
-    minItems: 4,
-    maxItems: 25,
-  });
+  const pageSize = 10;
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const [estudiantes, setEstudiantes] = useState<EstudianteItem[]>([]);
   const [estudianteSeleccionado, setEstudianteSeleccionado] = useState<EstudianteItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
+  const [lastPage, setLastPage] = useState(1);
   const [page, setPage] = useState(1);
   const [alerta, setAlerta] = useState<{ tipo: 'ok' | 'error'; mensaje: string } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
-  const prevPageSizeRef = useRef<number>(pageSize);
 
   const [filtroTipo, setFiltroTipo] = useState<'TODOS' | 'MILITAR' | 'CIVIL'>('TODOS');
   const [filtroIdioma, setFiltroIdioma] = useState('');
@@ -143,9 +139,10 @@ export default function EstudiantesPage() {
   };
 
   const applyEstudiantesResponse = (data: any) => {
-    const lista: EstudianteItem[] = data.data || [];
+    const lista: EstudianteItem[] = data?.data || [];
     setEstudiantes(lista);
-    setTotal(data.total || 0);
+    setTotal(Number(data?.meta?.total ?? data?.total ?? lista.length));
+    setLastPage(Math.max(1, Number(data?.meta?.last_page ?? 1)));
 
     if (lista.length > 0) {
       setEstudianteSeleccionado((prev) => {
@@ -169,9 +166,12 @@ export default function EstudiantesPage() {
   };
 
   const cargarEstudiantes = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!hidratado || !autenticado || !token || !puedeAdministrar) {
+      setLoading(false);
+      return;
+    }
     const params = new URLSearchParams();
     params.append('page', page.toString());
-    params.append('per_page', pageSize.toString());
     if (filtroTipo !== 'TODOS') params.append('tipo', filtroTipo);
     if (filtroIdioma) params.append('idioma', filtroIdioma);
     if (filtroParalelo) params.append('paralelo', filtroParalelo);
@@ -211,19 +211,12 @@ export default function EstudiantesPage() {
   };
 
   useEffect(() => {
-    if (!paginationReady) return;
-    if (prevPageSizeRef.current !== pageSize) {
-      prevPageSizeRef.current = pageSize;
-      if (page !== 1) {
-        setPage(1);
-        return;
-      }
-    }
+    if (!hidratado || !autenticado || !token || !puedeAdministrar) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarEstudiantes(false, ctrl.signal);
     return () => ctrl.abort();
-  }, [paginationReady, page, filtroTipo, filtroIdioma, filtroParalelo, pageSize]);
+  }, [hidratado, autenticado, token, puedeAdministrar, page, filtroTipo, filtroIdioma, filtroParalelo]);
 
   const handleBuscar = (e: React.FormEvent) => {
     e.preventDefault();
@@ -418,7 +411,7 @@ export default function EstudiantesPage() {
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const totalPages = lastPage;
 
   useEffect(() => {
     if (!loading && total > 0 && page > totalPages) {
@@ -431,7 +424,7 @@ export default function EstudiantesPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Users className="w-3.5 h-3.5" />
             <span>SACA / Estudiantes</span>
           </div>
@@ -443,7 +436,7 @@ export default function EstudiantesPage() {
               <button
                 key={t}
                 onClick={() => { setFiltroTipo(t); setPage(1); }}
-                className={`px-2 py-0.5 rounded text-[11px] font-semibold transition ${
+                className={`px-2 py-0.5 rounded text-xs font-semibold transition ${
                   filtroTipo === t
                     ? 'bg-[var(--military-green-primary)] text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -556,7 +549,7 @@ export default function EstudiantesPage() {
                 {loading && estudiantes.length === 0 ? (
                   <TableSkeletonRows rows={pageSize} columns={7} rowHeight={56} />
                 ) : (
-                  estudiantes.slice(0, pageSize).map((est) => {
+                  estudiantes.map((est) => {
                     const esActivo = (estudianteSeleccionado?.id_estudiante || estudianteSeleccionado?.id) === (est.id_estudiante || est.id);
 
                     return (
@@ -565,7 +558,7 @@ export default function EstudiantesPage() {
                         onClick={() => setEstudianteSeleccionado(est)}
                         className={`cursor-pointer transition row-2line min-h-[56px] h-[56px] ${esActivo ? 'selected' : ''}`}
                       >
-                        <td className="font-mono text-[11px] text-[var(--military-gold-primary)] font-bold whitespace-nowrap">
+                        <td className="font-mono text-xs text-[var(--military-gold-primary)] font-bold whitespace-nowrap">
                           {est.codigoMatricula}
                         </td>
                         <td>
@@ -582,17 +575,17 @@ export default function EstudiantesPage() {
                               {est.nombres} {est.apellidos}
                             </span>
                             {est.es_mejor_promedio && (
-                              <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-[9px] font-black shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-xs font-black shrink-0">
                                 ★ Mejor promedio {est.mejor_promedio_idioma || ''}
                               </span>
                             )}
                           </div>
                           {est.tipo === 'MILITAR' && est.gradoMilitar ? (
-                            <p className="text-[10px] text-[var(--military-gold-primary)] flex items-center gap-1 font-mono truncate max-w-[190px] leading-tight mt-0.5">
+                            <p className="text-xs text-[var(--military-gold-primary)] flex items-center gap-1 font-mono truncate max-w-[190px] leading-tight mt-0.5">
                               <Shield className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{est.gradoMilitar} &bull; {est.unidadMilitar || 'FFAA'}</span>
                             </p>
                           ) : (
-                            <span className="text-[10px] text-[var(--text-dim)] font-mono block leading-tight mt-0.5">ESTUDIANTE CIVIL</span>
+                            <span className="text-xs text-[var(--text-dim)] font-mono block leading-tight mt-0.5">ESTUDIANTE CIVIL</span>
                           )}
                         </td>
                         <td className="font-mono text-[var(--text-muted)] font-semibold text-xs whitespace-nowrap">
@@ -607,11 +600,11 @@ export default function EstudiantesPage() {
                           <div className="font-medium text-[var(--text-main)] text-xs truncate leading-tight">
                             {est.idiomaActual || 'Sin asignar'}
                           </div>
-                          <div className="text-[10px] text-[var(--text-dim)] font-mono truncate leading-tight mt-0.5">
+                          <div className="text-xs text-[var(--text-dim)] font-mono truncate leading-tight mt-0.5">
                             Par: {est.paralelo || 'Sin asignar'}
                           </div>
                         </td>
-                        <td className="text-[11px] text-[var(--text-muted)] font-mono whitespace-nowrap">
+                        <td className="text-xs text-[var(--text-muted)] font-mono whitespace-nowrap">
                           <div>{est.telefono || '—'}</div>
                         </td>
                         <td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -728,11 +721,11 @@ export default function EstudiantesPage() {
                     </h3>
                   </div>
                   {estudianteSeleccionado.es_mejor_promedio && estudianteSeleccionado.mejor_promedio_badge && (
-                    <span className="inline-block mt-1 px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-[9px] font-black">
+                    <span className="inline-block mt-1 px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-xs font-black">
                       ★ {estudianteSeleccionado.mejor_promedio_badge}
                     </span>
                   )}
-                  <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-dim)] font-mono mt-0.5">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-dim)] font-mono mt-0.5">
                     <span>CI: {estudianteSeleccionado.ci}</span>
                     <span>&bull;</span>
                     <span className="text-[var(--military-gold-primary)] font-bold">
@@ -744,7 +737,7 @@ export default function EstudiantesPage() {
 
               <div className="flex flex-col gap-2 flex-1">
                 <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)]">
-                  <div className="text-[10px] uppercase font-bold text-[var(--text-dim)] font-mono">Código de Matrícula</div>
+                  <div className="text-xs uppercase font-bold text-[var(--text-dim)] font-mono">Código de Matrícula</div>
                   <div className="text-sm font-bold text-[var(--military-gold-primary)] font-mono mt-0.5">
                     {estudianteSeleccionado.codigoMatricula}
                   </div>
@@ -752,14 +745,14 @@ export default function EstudiantesPage() {
 
                 <div className="grid grid-cols-2 gap-1.5">
                   <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)]">
-                    <div className="text-[9px] uppercase font-bold text-[var(--text-dim)]">Curso / Paralelo</div>
+                    <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Curso / Paralelo</div>
                     <div className="text-xs font-bold text-[var(--text-main)] font-mono truncate mt-0.5">
                       {estudianteSeleccionado.paralelo || 'Sin asignar'}
                     </div>
                   </div>
 
                   <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)]">
-                    <div className="text-[9px] uppercase font-bold text-[var(--text-dim)]">Idioma Actual</div>
+                    <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Idioma Actual</div>
                     <div className="text-xs font-bold text-[var(--text-main)] truncate mt-0.5">
                       {estudianteSeleccionado.idiomaActual || 'Sin asignar'}
                     </div>
@@ -768,21 +761,21 @@ export default function EstudiantesPage() {
 
                 <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] space-y-1 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--text-dim)]">Teléfono:</span>
+                    <span className="text-xs text-[var(--text-dim)]">Teléfono:</span>
                     <span className="font-mono text-[var(--text-main)]">{estudianteSeleccionado.telefono || '—'}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--text-dim)]">Correo:</span>
+                    <span className="text-xs text-[var(--text-dim)]">Correo:</span>
                     <span className="font-mono text-[var(--text-main)] truncate max-w-[180px]">{estudianteSeleccionado.correo || '—'}</span>
                   </div>
                   {estudianteSeleccionado.tipo === 'MILITAR' && (
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[var(--text-dim)]">Unidad:</span>
+                      <span className="text-xs text-[var(--text-dim)]">Unidad:</span>
                       <span className="font-mono text-[var(--military-gold-primary)] font-bold">{estudianteSeleccionado.unidadMilitar || 'FFAA'}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--text-dim)]">Estado:</span>
+                    <span className="text-xs text-[var(--text-dim)]">Estado:</span>
                     <span className={`badge ${estudianteSeleccionado.estado === 'Activo' ? 'badge-military' : 'badge-danger'}`}>
                       {estudianteSeleccionado.estado}
                     </span>

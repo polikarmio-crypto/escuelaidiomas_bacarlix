@@ -59,10 +59,10 @@ export function DonutChart({
     <div className={`flex flex-col h-full ${className}`}>
       {title && (
         <div className="flex items-center justify-between pb-2 mb-1 border-b border-[#D4D4D0] dark:border-[#242B27]">
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
             {title}
           </span>
-          <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+          <span className="text-xs font-mono text-zinc-500 tabular-nums">
             N={total}
           </span>
         </div>
@@ -115,7 +115,7 @@ export function DonutChart({
                 ? centerValue
                 : total}
             </span>
-            <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-500 mt-0.5 truncate max-w-[85px]">
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-500 mt-0.5 truncate max-w-[85px]">
               {activeItem ? activeItem.label : centerLabel}
             </span>
           </div>
@@ -141,15 +141,15 @@ export function DonutChart({
                       className="w-2 h-2 shrink-0 rounded-none"
                       style={{ backgroundColor: seg.color }}
                     />
-                    <span className="truncate text-zinc-700 dark:text-zinc-300 text-[11px]">
+                    <span className="truncate text-zinc-700 dark:text-zinc-300 text-xs">
                       {seg.label}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 pl-2">
-                    <span className="text-[11px] font-bold text-[#111312] dark:text-[#F4F4F0] tabular-nums">
+                    <span className="text-xs font-bold text-[#111312] dark:text-[#F4F4F0] tabular-nums">
                       {seg.value}
                     </span>
-                    <span className="text-[10px] text-zinc-400 tabular-nums">
+                    <span className="text-xs text-zinc-400 tabular-nums">
                       ({seg.percent}%)
                     </span>
                   </div>
@@ -299,23 +299,23 @@ export function FlagProgressList({
                 : 'bg-[var(--bg-surface)]/40 border-[var(--border-fine)] hover:border-[var(--color-accent)]/60'
             } ${dimmed ? 'opacity-45' : 'opacity-100'}`}
           >
-            <div className="flex items-center justify-between gap-2 text-[11px] font-mono mb-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono mb-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-base leading-none shrink-0" aria-hidden="true">{theme.flag}</span>
                 <span className="font-bold text-[var(--text-main)] font-sans truncate">
                   {item.idioma}
                 </span>
                 {item.sublabel && (
-                  <span className="text-[9.5px] text-[var(--text-muted)] hidden xl:inline truncate">
+                  <span className="text-xs text-[var(--text-muted)] hidden xl:inline truncate">
                     • {item.sublabel}
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                 <strong className="text-[var(--text-main)]">{item.value}</strong>
-                {unit && <span className="text-[9.5px] text-[var(--text-muted)]">{unit}</span>}
+                {unit && <span className="text-xs text-[var(--text-muted)]">{unit}</span>}
                 {item.percent !== undefined && (
-                  <span className="text-[9.5px] px-1 rounded bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--color-accent)] font-bold">
+                  <span className="text-xs px-1 rounded bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--color-accent)] font-bold">
                     {item.percent}%
                   </span>
                 )}
@@ -371,10 +371,10 @@ export function BarTrendChart({
     <div className={`flex flex-col h-full ${className}`}>
       {title && (
         <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#D4D4D0] dark:border-[#242B27]">
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
             {title}
           </span>
-          <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+          <span className="text-xs font-mono text-zinc-500 tabular-nums">
             MAX: {roundedMax} {unit}
           </span>
         </div>
@@ -404,13 +404,13 @@ export function BarTrendChart({
               >
 
                 {isHovered && (
-                  <div className="absolute -top-7 px-1.5 py-0.5 bg-[#121614] text-white text-[10px] font-mono font-bold border border-[#F59E0B] shadow-md z-20 pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95">
+                  <div className="absolute -top-7 px-1.5 py-0.5 bg-[#121614] text-white text-xs font-mono font-bold border border-[#F59E0B] shadow-md z-20 pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95">
                     {item.label}: {item.value} {unit}
                   </div>
                 )}
 
                 <span
-                  className={`text-[9px] font-mono tabular-nums mb-1 transition-opacity ${
+                  className={`text-xs font-mono tabular-nums mb-1 transition-opacity ${
                     isHovered
                       ? 'text-[#D97706] dark:text-[#F59E0B] font-bold opacity-100'
                       : 'text-zinc-500 opacity-70 group-hover:opacity-100'
@@ -434,7 +434,7 @@ export function BarTrendChart({
                 </div>
 
                 <span
-                  className={`text-[9px] font-mono uppercase tracking-tight mt-1.5 truncate max-w-[50px] text-center transition-colors ${
+                  className={`text-xs font-mono uppercase tracking-tight mt-1.5 truncate max-w-[50px] text-center transition-colors ${
                     isHovered
                       ? 'text-[#111312] dark:text-white font-bold'
                       : 'text-zinc-500 dark:text-zinc-400'

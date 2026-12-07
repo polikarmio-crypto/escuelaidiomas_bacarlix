@@ -38,7 +38,20 @@ class ReporteController extends Controller
         $mejoresPorEstudiante = $mejores['por_estudiante'];
 
         if ($request->filled('id_estudiante')) {
-            $est = Estudiante::with(['militar', 'inscripciones.paralelo.nivel.programa.idioma', 'inscripciones.librosAvance.libro', 'inscripciones.librosAvance.evaluacion.docenteCalificador'])
+            $est = Estudiante::query()
+                ->select(['id_estudiante', 'codigo_eie', 'nombre_estudiante', 'apellido_estudiante', 'tipo_estudiante'])
+                ->with([
+                    'militar:id_estudiante,grado_militar,unidad_militar',
+                    'inscripciones:id_inscripcion,id_estudiante,id_paralelo',
+                    'inscripciones.paralelo:id_paralelo,id_nivel,codigo_paralelo',
+                    'inscripciones.paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                    'inscripciones.paralelo.nivel.programa:id_programa,id_idioma',
+                    'inscripciones.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                    'inscripciones.librosAvance:id_inscripcion_libro,id_inscripcion,id_libro',
+                    'inscripciones.librosAvance.libro:id_libro,nombre_libro,numero_libro',
+                    'inscripciones.librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_examen_libro,nota_defensa_oral,nota_participacion_libro,nota_final_libro,id_docente_calificador',
+                    'inscripciones.librosAvance.evaluacion.docenteCalificador:id_docente,nombre_docente,apellido_docente',
+                ])
                 ->findOrFail((int) $request->id_estudiante);
 
             $estId = (int) $est->id_estudiante;
@@ -76,16 +89,15 @@ class ReporteController extends Controller
             return response()->json([
                 'meta' => $this->metaInstitucional(
                     'BOLETÍN INDIVIDUAL DE CALIFICACIONES',
-                    trim(($est->militar?->grado_militar ? $est->militar->grado_militar . ' ' : '') . "{$est->nombre_estudiante} {$est->apellido_estudiante}") . " · CI {$est->ci_estudiante}",
+                    trim(($est->militar?->grado_militar ? $est->militar->grado_militar . ' ' : '') . "{$est->nombre_estudiante} {$est->apellido_estudiante}") . ' · ' . ($est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId)),
                     'BOL-CAL-' . str_pad((string) $estId, 5, '0', STR_PAD_LEFT)
                 ),
                 'estudiante' => [
                     'id_estudiante'    => $estId,
-                    'codigo_eie'       => $est->codigo_eie,
+                    'codigo_eie'       => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
                     'nombre_completo'  => "{$est->nombre_estudiante} {$est->apellido_estudiante}",
-                    'ci'               => $est->ci_estudiante,
                     'tipo'             => $est->tipo_estudiante,
-                    'grado_militar'    => $est->militar?->grado_militar,
+                    'grado_militar'    => $est->militar?->grado_militar ?? 'N/A',
                     'es_mejor_promedio'=> !empty($honores),
                     'honores'          => $honores,
                 ],
@@ -107,13 +119,16 @@ class ReporteController extends Controller
         $paralelo = Paralelo::with(['nivel.programa.idioma', 'docenteActual.docente', 'aula', 'horario'])
             ->findOrFail($idParalelo);
 
-        $inscripciones = Inscripcion::where('id_paralelo', $idParalelo)
+        $inscripciones = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
+            ->where('id_paralelo', $idParalelo)
             ->whereHas('estudiante')
             ->with([
-                'estudiante:id_estudiante,codigo_eie,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
+                'librosAvance:id_inscripcion_libro,id_inscripcion,id_libro',
                 'librosAvance.libro:id_libro,nombre_libro,numero_libro',
-                'librosAvance.evaluacion',
+                'librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_examen_libro,nota_defensa_oral,nota_participacion_libro,nota_final_libro',
             ])
             ->orderBy('id_inscripcion')
             ->get();
@@ -146,8 +161,7 @@ class ReporteController extends Controller
 
             $filas[] = [
                 'nro'              => $idx + 1,
-                'codigo_eie'       => $est->codigo_eie,
-                'ci'               => $est->ci_estudiante,
+                'codigo_eie'       => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
                 'estudiante'       => trim(($est->militar?->grado_militar ? $est->militar->grado_militar . ' ' : '') . "{$est->nombre_estudiante} {$est->apellido_estudiante}"),
                 'tipo'             => $est->tipo_estudiante,
                 'libro'            => $lib?->libro?->nombre_libro ?? 'Sin libro',
@@ -204,14 +218,16 @@ class ReporteController extends Controller
             ]);
         }
 
-        $query = Estudiante::with([
-            'militar:id_estudiante,grado_militar,unidad_militar',
-            'inscripciones:id_inscripcion,id_estudiante,id_paralelo,estado_inscripcion',
-            'inscripciones.paralelo:id_paralelo,id_nivel,codigo_paralelo',
-            'inscripciones.paralelo.nivel:id_nivel,id_programa,nombre_nivel',
-            'inscripciones.paralelo.nivel.programa:id_programa,id_idioma',
-            'inscripciones.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
-        ]);
+        $query = Estudiante::query()
+            ->select(['id_estudiante', 'codigo_eie', 'nombre_estudiante', 'apellido_estudiante', 'tipo_estudiante'])
+            ->with([
+                'militar:id_estudiante,grado_militar,unidad_militar',
+                'inscripciones:id_inscripcion,id_estudiante,id_paralelo,estado_inscripcion',
+                'inscripciones.paralelo:id_paralelo,id_nivel,codigo_paralelo',
+                'inscripciones.paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                'inscripciones.paralelo.nivel.programa:id_programa,id_idioma',
+                'inscripciones.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+            ]);
 
         if ($request->filled('tipo') && in_array(ucfirst(strtolower($request->tipo)), ['Militar', 'Civil'], true)) {
             $query->where('tipo_estudiante', ucfirst(strtolower($request->tipo)));
@@ -249,14 +265,12 @@ class ReporteController extends Controller
             $ins = $e->inscripciones->first();
             return [
                 'nro'         => $idx + 1,
-                'codigo_eie'  => $e->codigo_eie ?? '-',
-                'ci'          => $e->ci_estudiante,
+                'codigo_eie'  => $e->codigo_eie ?? 'N/A',
                 'nombre'      => "{$e->nombre_estudiante} {$e->apellido_estudiante}",
                 'tipo'        => $e->tipo_estudiante,
-                'grado'       => $e->militar?->grado_militar ?? '—',
+                'grado'       => $e->militar?->grado_militar ?? 'N/A',
                 'idioma'      => $ins?->paralelo?->nivel?->programa?->idioma?->nombre_idioma ?? 'Sin asignar',
                 'paralelo'    => $ins?->paralelo?->codigo_paralelo ?? 'Sin paralelo',
-                'telefono'    => $e->telefono_estudiante ?? '—',
             ];
         })->values();
 
@@ -277,12 +291,18 @@ class ReporteController extends Controller
 
     public function docentes(): JsonResponse
     {
-        $docentes = Docente::where('estado_docente', '!=', 'Inactivo')
+        $docentes = Docente::query()
+            ->select(['id_docente', 'nombre_docente', 'apellido_docente', 'estado_docente'])
+            ->where('estado_docente', '!=', 'Inactivo')
             ->with([
                 'idiomas:idioma.id_idioma,idioma.nombre_idioma',
-                'asignacionActiva.paralelo.nivel.programa.idioma',
-                'asignacionActiva.paralelo.horario',
-                'asignacionActiva.paralelo.aula',
+                'asignacionActiva:id_asignacion,id_paralelo,id_docente,fecha_inicio_asignacion',
+                'asignacionActiva.paralelo:id_paralelo,id_nivel,id_horario,id_aula,codigo_paralelo',
+                'asignacionActiva.paralelo.nivel:id_nivel,id_programa',
+                'asignacionActiva.paralelo.nivel.programa:id_programa,id_idioma',
+                'asignacionActiva.paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                'asignacionActiva.paralelo.horario:id_horario,hora_inicio_horario,hora_fin_horario',
+                'asignacionActiva.paralelo.aula:id_aula,nombre_aula',
             ])
             ->orderBy('apellido_docente')
             ->get();
@@ -293,12 +313,12 @@ class ReporteController extends Controller
             $hor = $par?->horario;
             return [
                 'nro'           => $idx + 1,
-                'ci'            => $d->ci_docente,
+                'id_docente'    => $d->id_docente,
                 'docente'       => "{$d->nombre_docente} {$d->apellido_docente}",
                 'idiomas'       => $d->idiomas->pluck('nombre_idioma')->implode(', ') ?: 'General',
                 'paralelo'      => $par?->codigo_paralelo ?? 'Disponible',
-                'horario'       => $hor ? "{$hor->hora_inicio_horario} - {$hor->hora_fin_horario}" : '—',
-                'aula'          => $par?->aula?->nombre_aula ?? '—',
+                'horario'       => $hor ? "{$hor->hora_inicio_horario} - {$hor->hora_fin_horario}" : 'N/A',
+                'aula'          => $par?->aula?->nombre_aula ?? 'N/A',
                 'dias_en_aula'  => $asig ? $asig->dias_en_aula : 0,
                 'estado'        => $d->estado_docente,
             ];
@@ -319,21 +339,72 @@ class ReporteController extends Controller
         ]);
     }
 
-    public function cajas(Request $request): JsonResponse
+    public function cajas(Request $request)
     {
         if ($request->filled('id_pago')) {
-            $pago = Pago::with(['estudiante.militar', 'tipoPago', 'caja', 'gestion', 'ficha'])->findOrFail((int) $request->id_pago);
+            $row = \Illuminate\Support\Facades\DB::table('vw_pago_resumen')
+                ->where('id_pago', (int) $request->id_pago)
+                ->first();
+
+            if (!$row) {
+                abort(404, 'Comprobante de pago no encontrado.');
+            }
+
+            $monto = (float) ($row->monto_pago ?? 0);
+            $esBeca = $monto <= 0.0 || strtoupper((string) ($row->estado_pago ?? '')) === 'EXENTO_BECA';
+            $recibo = $row->numero_recibo ?: sprintf('REC-%s-%06d', date('Y'), (int) $row->id_pago);
+
+            $pagoFormateado = [
+                'id_pago'          => (int) $row->id_pago,
+                'numero_recibo'    => $recibo,
+                'codigo_eie'       => $row->codigo_eie ?? 'N/A',
+                'estudiante'       => $row->nombre_completo ?? 'N/A',
+                'tipo_estudiante'  => $row->tipo_estudiante ?? 'N/A',
+                'concepto'         => $row->concepto_pago ?? 'N/A',
+                'caja'             => $row->nombre_caja ?? 'N/A',
+                'numero_ficha'     => $row->numero_ficha ?? 'N/A',
+                'anio_gestion'     => $row->anio_gestion ?? date('Y'),
+                'monto_pago'       => $monto,
+                'monto_formateado' => $esBeca ? 'Bs. 0.00 (Beca 100% Exenta)' : 'Bs. ' . number_format($monto, 2, '.', ''),
+                'es_beca_exenta'   => $esBeca,
+                'metodo_pago'      => $row->metodo_pago ?: ($esBeca ? 'Beca Institucional' : 'Efectivo'),
+                'estado_pago'      => $row->estado_pago ?: ($esBeca ? 'EXENTO_BECA' : 'PAGADO'),
+                'observacion_pago' => trim((string) ($row->observacion_pago ?? '')) !== '' ? $row->observacion_pago : 'Sin observación',
+                'fecha'            => $row->fecha_pago ? Carbon::parse($row->fecha_pago)->format('d/m/Y H:i') : 'N/A',
+            ];
+
+            $meta = $this->metaInstitucional(
+                'COMPROBANTE OFICIAL DE PAGO',
+                'Recibo de Caja N° ' . $recibo,
+                $recibo
+            );
+
+            if ($request->query('format') === 'html') {
+                return response()->view('reportes.recibo_pago', ['meta' => $meta, 'pago' => $pagoFormateado]);
+            }
+
             return response()->json([
-                'meta' => $this->metaInstitucional(
-                    'COMPROBANTE OFICIAL DE PAGO',
-                    'Recibo de Caja N° ' . str_pad((string) $pago->id_pago, 6, '0', STR_PAD_LEFT),
-                    'REC-CAJ-' . str_pad((string) $pago->id_pago, 6, '0', STR_PAD_LEFT)
-                ),
-                'pago' => $pago,
+                'meta' => $meta,
+                'pago' => $pagoFormateado,
             ]);
         }
 
-        $query = Pago::with(['estudiante:id_estudiante,nombre_estudiante,apellido_estudiante,ci_estudiante', 'tipoPago:id_tipo_pago,nombre_tipo_pago', 'caja:id_caja,nombre_caja']);
+        $query = \Illuminate\Support\Facades\DB::table('vw_pago_resumen')
+            ->select([
+                'id_pago',
+                'numero_recibo',
+                'codigo_eie',
+                'nombre_completo',
+                'tipo_estudiante',
+                'concepto_pago',
+                'nombre_caja',
+                'numero_ficha',
+                'monto_pago',
+                'metodo_pago',
+                'estado_pago',
+                'observacion_pago',
+                'fecha_pago',
+            ]);
         if ($request->filled('id_caja')) {
             $query->where('id_caja', (int) $request->id_caja);
         }
@@ -347,33 +418,55 @@ class ReporteController extends Controller
             $query->where('fecha_pago', '<=', Carbon::parse($request->fecha_hasta)->endOfDay());
         }
 
-        $pagos = $query->orderByDesc('fecha_pago')->limit(300)->get();
+        $pagos = $query->orderByDesc('fecha_pago')->orderByDesc('id_pago')->limit(300)->get();
         $totalRecaudado = round((float) $pagos->sum('monto_pago'), 2);
+        $totalBecas = $pagos->filter(fn ($p) => (float) ($p->monto_pago ?? 0) <= 0.0)->count();
 
         $filas = $pagos->map(function ($p, $idx) {
+            $monto = (float) ($p->monto_pago ?? 0);
+            $esBeca = $monto <= 0.0 || strtoupper((string) ($p->estado_pago ?? '')) === 'EXENTO_BECA';
             return [
-                'nro'        => $idx + 1,
-                'id_pago'    => $p->id_pago,
-                'fecha'      => $p->fecha_pago ? Carbon::parse($p->fecha_pago)->format('d/m/Y H:i') : '-',
-                'estudiante' => $p->estudiante ? "{$p->estudiante->nombre_estudiante} {$p->estudiante->apellido_estudiante}" : 'N/A',
-                'ci'         => $p->estudiante?->ci_estudiante ?? '-',
-                'concepto'   => $p->tipoPago?->nombre_tipo_pago ?? 'Pago',
-                'caja'       => $p->caja?->nombre_caja ?? 'Caja',
-                'monto_bs'   => number_format((float) $p->monto_pago, 2, '.', ''),
+                'nro'              => $idx + 1,
+                'id_pago'          => (int) $p->id_pago,
+                'numero_recibo'    => $p->numero_recibo ?: sprintf('REC-%s-%06d', date('Y'), (int) $p->id_pago),
+                'fecha'            => $p->fecha_pago ? Carbon::parse($p->fecha_pago)->format('d/m/Y H:i') : 'N/A',
+                'codigo_eie'       => $p->codigo_eie ?? 'N/A',
+                'estudiante'       => $p->nombre_completo ?? 'N/A',
+                'concepto'         => $p->concepto_pago ?? 'N/A',
+                'caja'             => $p->nombre_caja ?? 'N/A',
+                'numero_ficha'     => $p->numero_ficha ?? 'N/A',
+                'metodo_pago'      => $p->metodo_pago ?: ($esBeca ? 'Beca Institucional' : 'Efectivo'),
+                'estado_pago'      => $p->estado_pago ?: ($esBeca ? 'EXENTO_BECA' : 'PAGADO'),
+                'observacion_pago' => trim((string) ($p->observacion_pago ?? '')) !== '' ? $p->observacion_pago : 'Sin observación',
+                'es_beca_exenta'   => $esBeca,
+                'monto_bs'         => number_format($monto, 2, '.', ''),
+                'monto_formateado' => $esBeca ? 'Bs. 0.00 (Beca 100% Exenta)' : 'Bs. ' . number_format($monto, 2, '.', ''),
             ];
         })->values();
 
+        $meta = $this->metaInstitucional(
+            'REPORTE DE ARQUEO Y RECAUDACIONES',
+            'Control Financiero de Ventanillas SACA - CEDMIL',
+            'ARQ-CAJ-' . Carbon::now()->format('Ymd')
+        );
+        $resumen = [
+            ['label' => 'Transacciones', 'valor' => $filas->count()],
+            ['label' => 'Becas Exentas', 'valor' => $totalBecas],
+            ['label' => 'Total Recaudado', 'valor' => 'Bs. ' . number_format($totalRecaudado, 2)],
+        ];
+
+        if ($request->query('format') === 'html') {
+            return response()->view('reportes.arqueo_cajas', [
+                'meta'    => $meta,
+                'resumen' => $resumen,
+                'filas'   => $filas,
+            ]);
+        }
+
         return response()->json([
-            'meta' => $this->metaInstitucional(
-                'REPORTE DE ARQUEO Y RECAUDACIONES',
-                'Control Financiero de Ventanillas SACA - CEDMIL',
-                'ARQ-CAJ-' . Carbon::now()->format('Ymd')
-            ),
-            'resumen' => [
-                ['label' => 'Transacciones', 'valor' => $filas->count()],
-                ['label' => 'Total Recaudado', 'valor' => 'Bs. ' . number_format($totalRecaudado, 2)],
-            ],
-            'filas' => $filas,
+            'meta'    => $meta,
+            'resumen' => $resumen,
+            'filas'   => $filas,
         ]);
     }
 
@@ -457,20 +550,22 @@ class ReporteController extends Controller
 
     public function logs(Request $request): JsonResponse
     {
-        $logs = LogAuditoria::with('usuario:id_usuario,nombre_usuario,rol_usuario')
+        $logs = LogAuditoria::query()
+            ->select(['id_log', 'id_usuario', 'modulo_log', 'nivel_log', 'accion_log', 'tabla_afectada_log', 'registro_id_log', 'created_at'])
+            ->with('usuario:id_usuario,nombre_usuario,rol_usuario')
             ->orderByDesc('id_log')
             ->limit(150)
             ->get();
 
         $filas = $logs->map(function ($l, $idx) {
             return [
-                'nro'        => $idx + 1,
-                'fecha'      => $l->created_at ? Carbon::parse($l->created_at)->format('d/m/Y H:i:s') : '-',
-                'modulo'     => strtoupper((string) ($l->modulo_log ?? 'SISTEMA')),
-                'nivel'      => strtoupper((string) ($l->nivel_log ?? 'INFO')),
-                'accion'     => $l->accion_log ?? '-',
-                'usuario'    => $l->usuario?->nombre_usuario ?? 'Sistema',
-                'ip'         => $l->ip_origen_log ?? '127.0.0.1',
+                'nro'     => $idx + 1,
+                'fecha'   => $l->created_at ? Carbon::parse($l->created_at)->format('d/m/Y H:i:s') : 'N/A',
+                'modulo'  => strtoupper((string) ($l->modulo_log ?? 'SISTEMA')),
+                'nivel'   => strtoupper((string) ($l->nivel_log ?? 'INFO')),
+                'accion'  => $l->accion_log ?? 'N/A',
+                'usuario' => $l->usuario?->nombre_usuario ?? 'Sistema',
+                'tabla'   => $l->tabla_afectada_log ?? 'N/A',
             ];
         })->values();
 

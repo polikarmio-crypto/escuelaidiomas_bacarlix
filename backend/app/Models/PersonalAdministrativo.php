@@ -26,6 +26,10 @@ class PersonalAdministrativo extends Model
         'estado',
     ];
 
+    protected $hidden = [
+        'deleted_at',
+    ];
+
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(Usuario::class, 'usuario_id', 'id_usuario');

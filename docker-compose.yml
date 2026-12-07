@@ -42,6 +42,7 @@ services:
       DB_DATABASE: escuela_idiomas
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-escuela_idiomas_2026}
+      CACHE_STORE: database
       QUEUE_CONNECTION: database
       FRONTEND_URL: http://localhost:3000
     ports:

@@ -29,7 +29,6 @@ import InstitutionalReportModal, {
   ReportSummaryItem,
 } from '@/components/workspace/ModalReporte';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 
 interface UsuarioVinculado {
   id_usuario: number;
@@ -129,14 +128,14 @@ function EstadoBadge({ estado }: { estado: string }) {
   const activo = estado.toLowerCase() === 'activo';
   if (activo) {
     return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-xs font-mono font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
         ACTIVO
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-xs font-mono font-bold bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
       <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
       BAJA
     </span>
@@ -144,7 +143,7 @@ function EstadoBadge({ estado }: { estado: string }) {
 }
 
 export default function PersonalPage() {
-  const { esAdmin, esJefeAcademico, usuario } = useAuthRole();
+  const { esAdmin, esJefeAcademico, usuario, hidratado, autenticado, token } = useAuthRole();
   const puedeAcceder = esAdmin || esJefeAcademico;
 
   const [personal, setPersonal] = useState<PersonalItem[]>([]);
@@ -188,43 +187,19 @@ export default function PersonalPage() {
   const [resetFeedback, setResetFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [page, setPage] = useState(1);
-  const { pageSize: dynamicSize } = useDynamicPagination({ rowHeight: 44, minItems: 6, maxItems: 25 });
-  const [pageSize, setPageSize] = useState(12);
-
-  useEffect(() => {
-    if (dynamicSize > 0) {
-      setPageSize(dynamicSize);
-    }
-  }, [dynamicSize]);
+  const pageSize = 10;
+  const [metaPagination, setMetaPagination] = useState({ total: 0, last_page: 1 });
 
   const authHeaders = useCallback((): Record<string, string> => {
-    let sessionUserId: string | number | null = usuario?.id ?? null;
-    let sessionEmail = usuario?.email ?? '';
-    let sessionRol = usuario?.rol ?? '';
-    let token: string | null = null;
-
-    if (typeof window !== 'undefined') {
-      token = localStorage.getItem('eie_session_token') || sessionStorage.getItem('eie_session_token');
-      try {
-        const rawUser = sessionStorage.getItem('eie_user');
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser);
-          if (!sessionUserId && parsed?.id) sessionUserId = parsed.id;
-          if (!sessionEmail && parsed?.email) sessionEmail = parsed.email;
-          if (!sessionRol && parsed?.rol) sessionRol = parsed.rol;
-        }
-      } catch {}
-    }
-
-    return {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      Authorization: `Bearer ${token || `eie-session-${sessionUserId ?? '1'}`}`,
-      'X-User-Id': String(sessionUserId ?? '1'),
-      'X-User-Email': sessionEmail,
-      'X-User-Role': sessionRol,
     };
-  }, [usuario]);
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }, [token]);
 
   const puedeGestionarItem = useCallback(
     (item: PersonalItem | null): boolean => {
@@ -248,7 +223,7 @@ export default function PersonalPage() {
 
   const cargarPersonal = useCallback(
     async (quiet = false) => {
-      if (!puedeAcceder) {
+      if (!hidratado || !autenticado || !token || !puedeAcceder) {
         setLoading(false);
         return;
       }
@@ -260,7 +235,7 @@ export default function PersonalPage() {
       setApiError(null);
 
       try {
-        const params = new URLSearchParams({ per_page: '200' });
+        const params = new URLSearchParams({ page: String(page) });
         if (filtroRol && filtroRol !== 'todos') params.set('rol', filtroRol);
         if (filtroEstado) params.set('estado', filtroEstado);
         if (search.trim()) params.set('search', search.trim());
@@ -273,11 +248,16 @@ export default function PersonalPage() {
         if (!res.ok) {
           setApiError(json.error || json.message || 'No se pudo obtener el listado de personal.');
           setPersonal([]);
+          setMetaPagination({ total: 0, last_page: 1 });
           return;
         }
 
         const lista: PersonalItem[] = Array.isArray(json.data) ? json.data : [];
         setPersonal(lista);
+        setMetaPagination({
+          total: Number(json.meta?.total ?? lista.length),
+          last_page: Math.max(1, Number(json.meta?.last_page ?? 1)),
+        });
 
         setSeleccionado((prev) => {
           if (!prev) return null;
@@ -290,22 +270,19 @@ export default function PersonalPage() {
         setRefreshing(false);
       }
     },
-    [puedeAcceder, filtroRol, filtroEstado, search, authHeaders]
+    [hidratado, autenticado, token, puedeAcceder, page, filtroRol, filtroEstado, search, authHeaders]
   );
 
   useEffect(() => {
-    setPage(1);
+    if (!hidratado || !autenticado || !token || !puedeAcceder) return;
     cargarPersonal();
-  }, [cargarPersonal]);
+  }, [hidratado, autenticado, token, puedeAcceder, cargarPersonal]);
 
-  const totalItems = personal.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalItems = metaPagination.total;
+  const totalPages = Math.max(1, metaPagination.last_page);
   const currentPage = Math.min(page, totalPages);
 
-  const paginados = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return personal.slice(start, start + pageSize);
-  }, [personal, currentPage, pageSize]);
+  const paginados = personal;
 
   const metrics = useMemo(() => {
     const activos = personal.filter((p) => p.estado === 'activo').length;
@@ -601,7 +578,7 @@ export default function PersonalPage() {
         <form onSubmit={guardarPersonal} className="space-y-3">
           {feedbackMsg && (
             <div
-              className={`p-2.5 rounded-[3px] border text-[11px] font-mono flex items-start gap-2 ${
+              className={`p-2.5 rounded-[3px] border text-xs font-mono flex items-start gap-2 ${
                 feedbackMsg.type === 'ok'
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                   : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
@@ -618,7 +595,7 @@ export default function PersonalPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Nombres *
               </label>
               <input
@@ -628,11 +605,11 @@ export default function PersonalPage() {
                 placeholder="Ej. Roberto Carlos"
                 className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
               />
-              {formErrors.nombres && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.nombres}</p>}
+              {formErrors.nombres && <p className="text-xs text-red-500 mt-0.5">{formErrors.nombres}</p>}
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Apellidos *
               </label>
               <input
@@ -642,13 +619,13 @@ export default function PersonalPage() {
                 placeholder="Ej. Méndez Silva"
                 className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
               />
-              {formErrors.apellidos && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.apellidos}</p>}
+              {formErrors.apellidos && <p className="text-xs text-red-500 mt-0.5">{formErrors.apellidos}</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Grado / Cargo
               </label>
               <input
@@ -658,11 +635,11 @@ export default function PersonalPage() {
                 placeholder="Ej. Cnl. DAEN., Cap., Lic."
                 className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
               />
-              {formErrors.grado_cargo && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.grado_cargo}</p>}
+              {formErrors.grado_cargo && <p className="text-xs text-red-500 mt-0.5">{formErrors.grado_cargo}</p>}
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Rol en Sistema *
               </label>
               <select
@@ -676,13 +653,13 @@ export default function PersonalPage() {
                   </option>
                 ))}
               </select>
-              {formErrors.rol && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.rol}</p>}
+              {formErrors.rol && <p className="text-xs text-red-500 mt-0.5">{formErrors.rol}</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Cédula de Identidad *
               </label>
               <input
@@ -692,11 +669,11 @@ export default function PersonalPage() {
                 placeholder="6 a 10 dígitos"
                 className="w-full px-2.5 py-1.5 text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
               />
-              {formErrors.ci && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.ci}</p>}
+              {formErrors.ci && <p className="text-xs text-red-500 mt-0.5">{formErrors.ci}</p>}
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Teléfono Celular *
               </label>
               <input
@@ -706,12 +683,12 @@ export default function PersonalPage() {
                 placeholder="8 dígitos (Ej. 71540218)"
                 className="w-full px-2.5 py-1.5 text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
               />
-              {formErrors.telefono && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.telefono}</p>}
+              {formErrors.telefono && <p className="text-xs text-red-500 mt-0.5">{formErrors.telefono}</p>}
             </div>
           </div>
 
           <div>
-            <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+            <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
               Correo Institucional *
             </label>
             <input
@@ -721,11 +698,11 @@ export default function PersonalPage() {
               placeholder="usuario@idiomas.ejercito.mil.bo"
               className="w-full px-2.5 py-1.5 text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
             />
-            {formErrors.email && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.email}</p>}
+            {formErrors.email && <p className="text-xs text-red-500 mt-0.5">{formErrors.email}</p>}
           </div>
 
           <div>
-            <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+            <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
               Área / Dependencia Asignada
             </label>
             <input
@@ -735,12 +712,12 @@ export default function PersonalPage() {
               placeholder="Ej. Jefatura Académica, Ventanilla Caja 1, Almacén Central"
               className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-[3px] focus:outline-none focus:border-amber-500"
             />
-            {formErrors.area_asignada && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.area_asignada}</p>}
+            {formErrors.area_asignada && <p className="text-xs text-red-500 mt-0.5">{formErrors.area_asignada}</p>}
           </div>
 
           {!esEdicion && (
             <div>
-              <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 Contraseña Inicial *
               </label>
               <div className="relative">
@@ -759,7 +736,7 @@ export default function PersonalPage() {
                   {showCreatePwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              {formErrors.password && <p className="text-[10px] text-red-500 mt-0.5">{formErrors.password}</p>}
+              {formErrors.password && <p className="text-xs text-red-500 mt-0.5">{formErrors.password}</p>}
             </div>
           )}
 
@@ -786,13 +763,13 @@ export default function PersonalPage() {
     if (vistaPanel === 'resetPassword' && seleccionado) {
       return (
         <form onSubmit={ejecutarResetPassword} className="space-y-3">
-          <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-700 dark:text-amber-300">
+          <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/30 text-xs font-mono text-amber-700 dark:text-amber-300">
             Restableciendo credencial de acceso para <strong>{nombreCompletoItem(seleccionado)}</strong> ({seleccionado.email}).
           </div>
 
           {resetFeedback && (
             <div
-              className={`p-2.5 rounded-[3px] border text-[11px] font-mono ${
+              className={`p-2.5 rounded-[3px] border text-xs font-mono ${
                 resetFeedback.type === 'ok'
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                   : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
@@ -803,7 +780,7 @@ export default function PersonalPage() {
           )}
 
           <div>
-            <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
+            <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
               Nueva Contraseña *
             </label>
             <div className="relative">
@@ -853,7 +830,7 @@ export default function PersonalPage() {
       <div className="space-y-4">
         {feedbackMsg && (
           <div
-            className={`p-2.5 rounded-[3px] border text-[11px] font-mono flex items-start gap-2 ${
+            className={`p-2.5 rounded-[3px] border text-xs font-mono flex items-start gap-2 ${
               feedbackMsg.type === 'ok'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
@@ -871,7 +848,7 @@ export default function PersonalPage() {
         <div className="p-3 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-primary)] space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              <div className="text-xs font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400">
                 {seleccionado.grado_cargo || 'Personal Institucional'}
               </div>
               <h3 className="text-sm font-bold text-[var(--text-primary)]">
@@ -884,7 +861,7 @@ export default function PersonalPage() {
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <span className={rolBadgeClass(seleccionado.rol)}>{rolLabel(seleccionado.rol)}</span>
             {esPropio && (
-              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+              <span className="px-1.5 py-0.5 rounded-[2px] text-xs font-mono bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
                 SESIÓN ACTUAL
               </span>
             )}
@@ -893,28 +870,28 @@ export default function PersonalPage() {
 
         <div className="space-y-2 text-xs">
           <div className="flex items-center justify-between py-1.5 border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-[11px]">
+            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-xs">
               <CreditCard className="w-3.5 h-3.5" /> C.I.
             </span>
             <span className="font-mono font-semibold text-[var(--text-primary)]">{seleccionado.ci}</span>
           </div>
 
           <div className="flex items-center justify-between py-1.5 border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-[11px]">
+            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-xs">
               <Phone className="w-3.5 h-3.5" /> Teléfono
             </span>
             <span className="font-mono text-[var(--text-primary)]">{seleccionado.telefono}</span>
           </div>
 
           <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-[11px] shrink-0">
+            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-xs shrink-0">
               <Mail className="w-3.5 h-3.5" /> Correo
             </span>
-            <span className="font-mono text-[11px] text-[var(--text-primary)] truncate">{seleccionado.email}</span>
+            <span className="font-mono text-xs text-[var(--text-primary)] truncate">{seleccionado.email}</span>
           </div>
 
           <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-[11px] shrink-0">
+            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-xs shrink-0">
               <Building2 className="w-3.5 h-3.5" /> Área
             </span>
             <span className="text-[var(--text-primary)] text-right">
@@ -923,17 +900,17 @@ export default function PersonalPage() {
           </div>
 
           <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-[11px] shrink-0">
+            <span className="flex items-center gap-1.5 text-[var(--text-muted)] font-mono text-xs shrink-0">
               <Clock className="w-3.5 h-3.5" /> Último Acceso
             </span>
-            <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+            <span className="font-mono text-xs text-[var(--text-secondary)]">
               {formatFecha(seleccionado.usuario?.ultimo_acceso_usuario)}
             </span>
           </div>
         </div>
 
         {!gestionable && (
-          <div className="p-2.5 rounded-[3px] border border-amber-500/30 bg-amber-500/5 text-[11px] font-mono text-amber-700 dark:text-amber-300">
+          <div className="p-2.5 rounded-[3px] border border-amber-500/30 bg-amber-500/5 text-xs font-mono text-amber-700 dark:text-amber-300">
             Restricción jerárquica: como Jefe Académico solo puede gestionar personal operativo (Cajero / Almacenero).
           </div>
         )}
@@ -953,7 +930,7 @@ export default function PersonalPage() {
         <button
           type="button"
           onClick={() => abrirEditar(seleccionado)}
-          className="flex-1 btn-secondary text-[11px] py-1.5 px-2.5 font-mono inline-flex items-center justify-center gap-1.5"
+          className="flex-1 btn-secondary text-xs py-1.5 px-2.5 font-mono inline-flex items-center justify-center gap-1.5"
         >
           <Edit3 className="w-3.5 h-3.5" />
           Editar
@@ -962,7 +939,7 @@ export default function PersonalPage() {
         <button
           type="button"
           onClick={() => abrirResetPassword(seleccionado)}
-          className="flex-1 btn-secondary text-[11px] py-1.5 px-2.5 font-mono inline-flex items-center justify-center gap-1.5"
+          className="flex-1 btn-secondary text-xs py-1.5 px-2.5 font-mono inline-flex items-center justify-center gap-1.5"
         >
           <KeyRound className="w-3.5 h-3.5" />
           Clave
@@ -974,7 +951,7 @@ export default function PersonalPage() {
             disabled={esPropio}
             onClick={() => setModalBajaOpen(true)}
             title={esPropio ? 'No puede dar de baja su propia cuenta' : 'Dar de baja lógica'}
-            className="w-full py-1.5 px-3 rounded-[3px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-[11px] font-mono font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="w-full py-1.5 px-3 rounded-[3px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-mono font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <UserX className="w-3.5 h-3.5" />
             {esPropio ? 'Cuenta Activa Propia' : 'Dar de Baja Lógica'}
@@ -984,7 +961,7 @@ export default function PersonalPage() {
             type="button"
             disabled={reactivarProcesando}
             onClick={() => ejecutarReactivar(seleccionado)}
-            className="w-full py-1.5 px-3 rounded-[3px] border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+            className="w-full py-1.5 px-3 rounded-[3px] border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
           >
             <UserCheck className="w-3.5 h-3.5" />
             {reactivarProcesando ? 'Reactivando...' : 'Reactivar Funcionario'}
@@ -1066,7 +1043,6 @@ export default function PersonalPage() {
           </button>
         }
         rowHeight={44}
-        onPageSizeChange={setPageSize}
         skeletonColumns={7}
         pagination={paginationConfig}
         hasSelection={hasInspectorSelection}
@@ -1087,7 +1063,7 @@ export default function PersonalPage() {
         tableContent={
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-[var(--bg-secondary)] border-b border-[var(--border-subtle)]">
-              <tr className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              <tr className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
                 <th className="py-2.5 px-3">Nombre Completo</th>
                 <th className="py-2.5 px-3">C.I.</th>
                 <th className="py-2.5 px-3 hidden md:table-cell">Correo</th>
@@ -1128,19 +1104,19 @@ export default function PersonalPage() {
                     <td className="px-3 py-2 font-medium text-[var(--text-primary)] truncate max-w-[220px]">
                       {nombreCompletoItem(item)}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                    <td className="px-3 py-2 font-mono text-xs text-[var(--text-secondary)]">
                       {item.ci}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)] hidden md:table-cell truncate max-w-[220px]">
+                    <td className="px-3 py-2 font-mono text-xs text-[var(--text-secondary)] hidden md:table-cell truncate max-w-[220px]">
                       {item.email}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)] hidden sm:table-cell">
+                    <td className="px-3 py-2 font-mono text-xs text-[var(--text-secondary)] hidden sm:table-cell">
                       {item.telefono}
                     </td>
                     <td className="px-3 py-2">
                       <span className={rolBadgeClass(item.rol)}>{rolLabel(item.rol)}</span>
                     </td>
-                    <td className="px-3 py-2 text-[11px] text-[var(--text-secondary)] hidden lg:table-cell truncate max-w-[160px]">
+                    <td className="px-3 py-2 text-xs text-[var(--text-secondary)] hidden lg:table-cell truncate max-w-[160px]">
                       {item.area_asignada || '—'}
                     </td>
                     <td className="px-3 py-2 text-center">

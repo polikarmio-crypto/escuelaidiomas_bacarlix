@@ -149,26 +149,26 @@ export default function CorreoInstitucional() {
             <div className="mt-8 p-6 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D97706]/70 dark:border-[#F59E0B]/60 space-y-5 animate-solemn-fade">
               <div className="flex items-center justify-between border-b border-[#D4D4D0] dark:border-[#242B27] pb-3">
                 <div>
-                  <span className="text-[10px] text-[#D97706] dark:text-[#F59E0B] font-mono font-bold uppercase block">
+                  <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-mono font-bold uppercase block">
                     CUENTA INSTITUCIONAL GENERADA
                   </span>
                   <h4 className="text-sm sm:text-base font-bold text-[#111312] dark:text-white font-display">
                     {resultado.estudiante.nombre_estudiante} {resultado.estudiante.apellido_estudiante}
                   </h4>
                   {resultado.estudiante.codigo_eie && (
-                    <span className="text-[11px] font-mono text-zinc-500">
+                    <span className="text-xs font-mono text-zinc-500">
                       Código EIE: <strong className="text-[#111312] dark:text-zinc-200">{resultado.estudiante.codigo_eie}</strong> • C.I.: {resultado.estudiante.ci_estudiante}
                     </span>
                   )}
                 </div>
-                <span className="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950 border border-emerald-300 dark:border-emerald-500/50 text-[#1B3B2B] dark:text-emerald-400 text-[10px] font-mono font-bold uppercase">
+                <span className="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950 border border-emerald-300 dark:border-emerald-500/50 text-[#1B3B2B] dark:text-emerald-400 text-xs font-mono font-bold uppercase">
                   ACTIVO
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
                 <div className="p-3 bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27]">
-                  <span className="text-[10px] text-zinc-500 uppercase block mb-1">
+                  <span className="text-xs text-zinc-500 uppercase block mb-1">
                     Dirección de Correo Oficial:
                   </span>
                   <strong className="text-[#1B3B2B] dark:text-emerald-400 break-all text-xs sm:text-sm">
@@ -177,19 +177,19 @@ export default function CorreoInstitucional() {
                 </div>
 
                 <div className="p-3 bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27]">
-                  <span className="text-[10px] text-zinc-500 uppercase block mb-1">
+                  <span className="text-xs text-zinc-500 uppercase block mb-1">
                     Contraseña Temporal Asignada:
                   </span>
                   <strong className="text-[#D97706] dark:text-[#F59E0B] text-xs sm:text-sm">
                     {resultado.passwordTemporal}
                   </strong>
-                  <span className="text-[9px] text-zinc-500 block mt-0.5">
+                  <span className="text-xs text-zinc-500 block mt-0.5">
                     (Cambiar en el primer inicio de sesión)
                   </span>
                 </div>
               </div>
 
-              <div className="p-3 bg-white/80 dark:bg-[#121614]/80 border border-[#D4D4D0] dark:border-[#242B27] text-[11px] font-mono text-zinc-600 dark:text-zinc-400 space-y-1">
+              <div className="p-3 bg-white/80 dark:bg-[#121614]/80 border border-[#D4D4D0] dark:border-[#242B27] text-xs font-mono text-zinc-600 dark:text-zinc-400 space-y-1">
                 <p className="text-[#111312] dark:text-zinc-300 font-bold">Pasos para ingresar:</p>
                 <p>1. Ingrese a <span className="text-[#111312] dark:text-white font-semibold">mail.google.com</span> con la dirección de correo indicada.</p>
                 <p>2. Escriba la contraseña temporal y configure su nueva clave personal.</p>

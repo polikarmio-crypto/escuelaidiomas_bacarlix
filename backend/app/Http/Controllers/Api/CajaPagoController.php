@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use App\Models\FichaAtencion;
-use App\Models\Pago;
 use App\Models\Caja;
+use App\Models\FichaAtencion;
 use App\Models\Gestion;
+use App\Models\Pago;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class CajaPagoController extends Controller
@@ -40,7 +41,7 @@ class CajaPagoController extends Controller
 
         $enAtencionPorCaja = FichaAtencion::query()
             ->select(['id_ficha', 'id_caja', 'id_estudiante', 'numero_ficha', 'estado_ficha'])
-            ->with('estudiante:id_estudiante,nombre_estudiante,apellido_estudiante')
+            ->with('estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante')
             ->where('estado_ficha', 'En atencion')
             ->orderByDesc('hora_inicio_atencion_ficha')
             ->get()
@@ -95,7 +96,7 @@ class CajaPagoController extends Controller
                 'estado_ficha',
             ])
             ->with([
-                'estudiante:id_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'caja:id_caja,nombre_caja',
             ])
             ->enEspera()
@@ -180,7 +181,11 @@ class CajaPagoController extends Controller
                     'numero_ficha'   => $fichaActiva->numero_ficha,
                     'posicion'       => $posicionExistente,
                     'posicion_cola'  => $posicionExistente,
-                    'data'           => $fichaActiva->load(['estudiante.militar', 'caja']),
+                    'data'           => $fichaActiva->load([
+                        'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                        'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                        'caja:id_caja,nombre_caja,ubicacion_caja',
+                    ]),
                 ], 200);
             }
 
@@ -218,7 +223,11 @@ class CajaPagoController extends Controller
                 'numero_ficha'   => $nuevoNumero,
                 'posicion'       => $posicion,
                 'posicion_cola'  => $posicion,
-                'data'           => $ficha->load(['estudiante.militar', 'caja']),
+                'data'           => $ficha->load([
+                    'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                    'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                    'caja:id_caja,nombre_caja,ubicacion_caja',
+                ]),
             ], 201);
         });
     }
@@ -283,7 +292,11 @@ class CajaPagoController extends Controller
 
             return response()->json([
                 'message' => 'Turno llamado a ventanilla exitosamente.',
-                'data'    => $siguienteFicha->load(['estudiante.militar', 'caja']),
+                'data'    => $siguienteFicha->load([
+                    'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                    'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                    'caja:id_caja,nombre_caja,ubicacion_caja',
+                ]),
             ]);
         });
     }
@@ -326,48 +339,84 @@ class CajaPagoController extends Controller
     public function registrarPago(Request $request)
     {
         $validated = $request->validate([
-            'id_estudiante'       => 'required|exists:estudiante,id_estudiante',
-            'id_tipo_pago'        => 'required|exists:tipo_pago,id_tipo_pago',
-            'id_inscripcion'      => 'nullable|exists:inscripcion,id_inscripcion',
+            'id_estudiante'        => 'required|exists:estudiante,id_estudiante',
+            'id_tipo_pago'         => 'required|exists:tipo_pago,id_tipo_pago',
+            'id_inscripcion'       => 'nullable|exists:inscripcion,id_inscripcion',
             'id_inscripcion_libro' => 'nullable|exists:inscripcion_libro,id_inscripcion_libro',
-            'id_caja'             => 'required|exists:caja,id_caja',
-            'id_ficha'            => 'nullable|exists:ficha_atencion,id_ficha',
-            'monto_pago'          => 'required|numeric|min:0|max:50000',
-            'fecha_pago'          => 'nullable|date|before_or_equal:today',
-            'observacion'         => 'nullable|string|min:3|max:250',
+            'id_caja'              => 'required|exists:caja,id_caja',
+            'id_ficha'             => 'nullable|exists:ficha_atencion,id_ficha',
+            'monto_pago'           => 'required|numeric|min:0|max:50000',
+            'metodo_pago'          => 'nullable|string|max:40',
+            'estado_pago'          => 'nullable|string|max:30',
+            'fecha_pago'           => 'nullable|date|before_or_equal:today',
+            'observacion'          => 'nullable|string|max:250',
+            'observacion_pago'     => 'nullable|string|max:250',
         ], [
-            'monto_pago.min'  => 'El monto de pago no puede ser negativo.',
-            'monto_pago.max'  => 'El monto de pago no debe exceder 50.000 Bs.',
-            'observacion.min' => 'La observación debe tener al menos 3 caracteres.',
-            'observacion.max' => 'La observación no debe exceder 250 caracteres.',
+            'monto_pago.min' => 'El monto de pago no puede ser negativo.',
+            'monto_pago.max' => 'El monto de pago no debe exceder 50.000 Bs.',
         ]);
 
         return DB::transaction(function () use ($validated) {
-            $gestionActiva = Gestion::where('estado_gestion', 'Activa')->first();
+            $gestionActiva = Gestion::select(['id_gestion', 'anio_gestion'])
+                ->where('estado_gestion', 'Activa')
+                ->first();
             $idGestion = $gestionActiva ? $gestionActiva->id_gestion : 1;
+            $anioGestion = $gestionActiva ? $gestionActiva->anio_gestion : date('Y');
+
+            $esBeca = ((float) $validated['monto_pago'] <= 0.0) || ((int) $validated['id_tipo_pago'] === 1);
+            $montoFinal = $esBeca ? 0.00 : round((float) $validated['monto_pago'], 2);
+
+            $ultimoId = (int) (Pago::lockForUpdate()->max('id_pago') ?? 0);
+            $numeroRecibo = sprintf('REC-%s-%06d', $anioGestion, $ultimoId + 1);
+
+            $metodoPago = trim((string) ($validated['metodo_pago'] ?? ''));
+            if ($metodoPago === '') {
+                $metodoPago = $esBeca ? 'Beca Institucional' : 'Efectivo';
+            }
+
+            $estadoPago = trim((string) ($validated['estado_pago'] ?? ''));
+            if ($estadoPago === '') {
+                $estadoPago = $esBeca ? 'EXENTO_BECA' : 'PAGADO';
+            }
+
+            $obsRaw = trim((string) ($validated['observacion_pago'] ?? $validated['observacion'] ?? ''));
+            $observacionPago = $obsRaw !== ''
+                ? $obsRaw
+                : ($esBeca ? 'Beca Militar 100% Exenta' : 'Sin observación');
 
             $pago = Pago::create([
-                'id_estudiante'       => $validated['id_estudiante'],
-                'id_tipo_pago'        => $validated['id_tipo_pago'],
-                'id_inscripcion'      => $validated['id_inscripcion'] ?? null,
+                'numero_recibo'        => $numeroRecibo,
+                'id_estudiante'        => $validated['id_estudiante'],
+                'id_tipo_pago'         => $validated['id_tipo_pago'],
+                'id_inscripcion'       => $validated['id_inscripcion'] ?? null,
                 'id_inscripcion_libro' => $validated['id_inscripcion_libro'] ?? null,
-                'id_gestion'          => $idGestion,
-                'id_caja'             => $validated['id_caja'],
-                'id_ficha'            => $validated['id_ficha'] ?? null,
-                'monto_pago'          => $validated['monto_pago'],
-                'fecha_pago'          => $validated['fecha_pago'] ?? Carbon::now(),
+                'id_gestion'           => $idGestion,
+                'id_caja'              => $validated['id_caja'],
+                'id_ficha'             => $validated['id_ficha'] ?? null,
+                'monto_pago'           => $montoFinal,
+                'metodo_pago'          => $metodoPago,
+                'estado_pago'          => $estadoPago,
+                'observacion_pago'     => $observacionPago,
+                'fecha_pago'           => $validated['fecha_pago'] ?? Carbon::now(),
             ]);
 
             AuditLogger::cajas(AuditLogger::LEVEL_INFO, 'PAGO_REGISTRADO', [
-                'id_pago' => $pago->id_pago,
+                'id_pago'       => $pago->id_pago,
+                'numero_recibo' => $numeroRecibo,
                 'id_estudiante' => $validated['id_estudiante'],
-                'monto' => $validated['monto_pago'],
-                'id_caja' => $validated['id_caja'],
+                'monto'         => $montoFinal,
+                'estado_pago'   => $estadoPago,
+                'id_caja'       => $validated['id_caja'],
             ], null, $pago->id_pago);
 
             return response()->json([
                 'message' => 'Comprobante de recaudación emitido exitosamente.',
-                'data'    => $pago->load(['estudiante', 'tipoPago', 'caja']),
+                'data'    => $pago->load([
+                    'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                    'tipoPago:id_tipo_pago,nombre_tipo_pago',
+                    'caja:id_caja,nombre_caja',
+                    'ficha:id_ficha,numero_ficha',
+                ]),
             ], 201);
         });
     }
@@ -416,40 +465,45 @@ class CajaPagoController extends Controller
             'tasa_llegada_lambda'          => round($tasaLlegada, 4),
             'tasa_servicio_mu'             => round($tasaServicio, 4),
             'utilizacion_rho'              => round($utilizacion, 4),
-            'promedio_espera_minutos_Wq'   => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 4.5,
-            'promedio_servicio_minutos_Ws' => $tiemposServicio->isNotEmpty() ? round($tiemposServicio->avg(), 1) : 3.0,
-            'max_espera_minutos'           => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->max(), 1) : 5.0,
+            'promedio_espera_minutos_Wq'   => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 0.0,
+            'promedio_servicio_minutos_Ws' => $tiemposServicio->isNotEmpty() ? round($tiemposServicio->avg(), 1) : 0.0,
+            'max_espera_minutos'           => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->max(), 1) : 0.0,
             'longitud_cola_Lq'             => $enEspera->count(),
         ]);
     }
 
     public function historialPagos(Request $request)
     {
-        $query = Pago::query()
+        // Consulta desacoplada de PII usando vista segura vw_pago_resumen
+        $query = DB::table('vw_pago_resumen')
             ->select([
                 'id_pago',
+                'numero_recibo',
                 'id_estudiante',
+                'codigo_eie',
+                'nombre_completo',
+                'tipo_estudiante',
                 'id_tipo_pago',
-                'id_gestion',
+                'concepto_pago',
                 'id_caja',
+                'nombre_caja',
+                'id_gestion',
+                'anio_gestion',
                 'id_ficha',
+                'numero_ficha',
                 'monto_pago',
+                'metodo_pago',
+                'estado_pago',
+                'observacion_pago',
                 'fecha_pago',
-            ])
-            ->with([
-                'estudiante:id_estudiante,nombre_estudiante,apellido_estudiante,ci_estudiante',
-                'tipoPago:id_tipo_pago,nombre_tipo_pago',
-                'caja:id_caja,nombre_caja',
-                'gestion:id_gestion,anio_gestion',
-                'ficha:id_ficha,numero_ficha',
             ]);
 
         if ($request->filled('id_gestion')) {
-            $query->where('id_gestion', $request->id_gestion);
+            $query->where('id_gestion', (int) $request->id_gestion);
         }
 
         if ($request->filled('id_caja')) {
-            $query->where('id_caja', $request->id_caja);
+            $query->where('id_caja', (int) $request->id_caja);
         }
 
         if ($request->filled('fecha_desde')) {
@@ -460,13 +514,87 @@ class CajaPagoController extends Controller
             $query->where('fecha_pago', '<=', Carbon::parse($request->fecha_hasta)->endOfDay());
         }
 
-        $perPage = min(max((int) $request->get('per_page', 20), 1), 200);
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('nombre_completo', 'ilike', "%{$search}%")
+                    ->orWhere('codigo_eie', 'ilike', "%{$search}%")
+                    ->orWhere('numero_recibo', 'ilike', "%{$search}%")
+                    ->orWhere('concepto_pago', 'ilike', "%{$search}%")
+                    ->orWhere('metodo_pago', 'ilike', "%{$search}%");
+            });
+        }
 
-        $pagos = $query
-            ->orderByDesc('fecha_pago')
-            ->orderByDesc('id_pago')
-            ->paginate($perPage);
+        $totalRecaudado = round((float) (clone $query)->sum('monto_pago'), 2);
+        $totalBecas = (int) (clone $query)->where('monto_pago', '<=', 0)->count();
 
-        return response()->json($pagos);
+        $desgloseConcepto = (clone $query)
+            ->select([
+                'concepto_pago',
+                DB::raw('COUNT(*) as cantidad'),
+                DB::raw('COALESCE(SUM(monto_pago), 0) as total'),
+            ])
+            ->groupBy('concepto_pago')
+            ->orderByDesc('total')
+            ->get();
+
+        $desgloseCaja = (clone $query)
+            ->select([
+                'nombre_caja',
+                DB::raw('COUNT(*) as cantidad'),
+                DB::raw('COALESCE(SUM(monto_pago), 0) as total'),
+            ])
+            ->groupBy('nombre_caja')
+            ->orderBy('nombre_caja')
+            ->get();
+
+        $query->orderByDesc('fecha_pago')->orderByDesc('id_pago');
+
+        $paginated = BatchPaginator::paginate($query, $request, function ($row) {
+            $monto = (float) ($row->monto_pago ?? 0);
+            $esBeca = $monto <= 0.0 || strtoupper((string) ($row->estado_pago ?? '')) === 'EXENTO_BECA';
+            return [
+                'id_pago'           => (int) $row->id_pago,
+                'numero_recibo'     => $row->numero_recibo ?: sprintf('REC-%s-%06d', date('Y'), (int) $row->id_pago),
+                'id_estudiante'     => (int) $row->id_estudiante,
+                'codigo_eie'        => $row->codigo_eie ?? 'N/A',
+                'nombre_completo'   => $row->nombre_completo ?? 'N/A',
+                'tipo_estudiante'   => $row->tipo_estudiante ?? 'Civil',
+                'id_tipo_pago'      => (int) $row->id_tipo_pago,
+                'concepto_pago'     => $row->concepto_pago ?? 'Arancel',
+                'id_caja'           => (int) $row->id_caja,
+                'nombre_caja'       => $row->nombre_caja ?? 'N/A',
+                'id_gestion'        => (int) $row->id_gestion,
+                'anio_gestion'      => (int) $row->anio_gestion,
+                'numero_ficha'      => $row->numero_ficha ?? 'N/A',
+                'monto_pago'        => $monto,
+                'monto_formateado'  => $esBeca ? 'Bs. 0.00 (Beca 100% Exenta)' : 'Bs. ' . number_format($monto, 2, '.', ''),
+                'es_beca_exenta'    => $esBeca,
+                'metodo_pago'       => $row->metodo_pago ?: ($esBeca ? 'Beca Institucional' : 'Efectivo'),
+                'estado_pago'       => $row->estado_pago ?: ($esBeca ? 'EXENTO_BECA' : 'PAGADO'),
+                'observacion_pago'  => trim((string) ($row->observacion_pago ?? '')) !== '' ? $row->observacion_pago : 'Sin observación',
+                'fecha_pago'        => $row->fecha_pago,
+                // Compatibilidad de estructura relacional para modales/reportes sin PII
+                'estudiante' => [
+                    'id_estudiante'   => (int) $row->id_estudiante,
+                    'codigo_eie'      => $row->codigo_eie ?? 'N/A',
+                    'nombre_completo' => $row->nombre_completo ?? 'N/A',
+                    'tipo_estudiante' => $row->tipo_estudiante ?? 'Civil',
+                ],
+                'tipoPago' => ['id_tipo_pago' => (int) $row->id_tipo_pago, 'nombre_tipo_pago' => $row->concepto_pago ?? 'Arancel'],
+                'caja'     => ['id_caja' => (int) $row->id_caja, 'nombre_caja' => $row->nombre_caja ?? 'N/A'],
+                'ficha'    => $row->numero_ficha ? ['numero_ficha' => $row->numero_ficha] : null,
+            ];
+        });
+
+        $paginated['resumen_financiero'] = [
+            'total_recaudado_bs'  => $totalRecaudado,
+            'total_transacciones' => $paginated['meta']['total'],
+            'total_becas_exentas' => $totalBecas,
+            'por_concepto'        => $desgloseConcepto,
+            'por_caja'            => $desgloseCaja,
+        ];
+
+        return response()->json($paginated);
     }
 }

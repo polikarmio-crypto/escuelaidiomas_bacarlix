@@ -10,6 +10,7 @@ class Pago extends Model
     protected $primaryKey = 'id_pago';
 
     protected $fillable = [
+        'numero_recibo',
         'id_estudiante',
         'id_tipo_pago',
         'id_inscripcion',
@@ -18,6 +19,9 @@ class Pago extends Model
         'id_caja',
         'id_ficha',
         'monto_pago',
+        'metodo_pago',
+        'estado_pago',
+        'observacion_pago',
         'fecha_pago',
     ];
 

@@ -2,10 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
-html { font-size: 15px; scroll-behavior: smooth; }
-html[data-font-size="normal"] { font-size: 15px; }
-html[data-font-size="medium"] { font-size: 17.5px; }
-html[data-font-size="large"]  { font-size: 20px; }
+html { font-size: 16.5px; scroll-behavior: smooth; }
+html[data-font-size="normal"] { font-size: 16.5px; }
+html[data-font-size="medium"] { font-size: 18.5px; }
+html[data-font-size="large"]  { font-size: 20.5px; }
 
 :root,
 html[data-theme="light"] {
@@ -813,7 +813,7 @@ textarea::placeholder { color: var(--text-dim); }
 
 label {
   display: block;
-  font-size: .73rem;
+  font-size: .78rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .06em;
@@ -839,7 +839,7 @@ table {
 thead th {
   background: var(--bg-surface-elevated);
   color: var(--text-muted);
-  font-size: .70rem;
+  font-size: .76rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .07em;
@@ -1463,8 +1463,8 @@ html[data-theme="high-contrast"] .tactical-loader-card {
 
 .compact-table th {
   padding: 0.35rem 0.6rem !important;
-  font-size: 0.68rem !important;
-  height: 32px !important;
+  font-size: 0.75rem !important;
+  height: 34px !important;
   font-family: 'JetBrains Mono', monospace;
   letter-spacing: 0.05em;
   background: var(--bg-surface-elevated) !important;
@@ -1475,7 +1475,7 @@ html[data-theme="high-contrast"] .tactical-loader-card {
 
 .compact-table td {
   padding: 0.28rem 0.6rem !important;
-  font-size: 0.78rem !important;
+  font-size: 0.84rem !important;
   vertical-align: middle;
   border-bottom: 1px solid var(--border-fine) !important;
   box-sizing: border-box;
@@ -1525,7 +1525,7 @@ html[data-theme="high-contrast"] .tactical-loader-card {
   background: var(--bg-surface-elevated);
   border-top: 1px solid var(--border-subtle);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
 }
 

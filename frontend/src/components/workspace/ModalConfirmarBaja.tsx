@@ -79,7 +79,7 @@ export function ConfirmBajaModal({
               >
                 {titulo}
               </h3>
-              <p className="text-[10.5px] font-mono text-[var(--text-muted)] uppercase tracking-wider mt-0.5">
+              <p className="text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider mt-0.5">
                 {esFisica ? 'Acción Irreversible' : 'Control de Auditoría SACA'}
               </p>
             </div>
@@ -103,12 +103,12 @@ export function ConfirmBajaModal({
             </p>
           </div>
           {descripcion && (
-            <p className="text-[11px] opacity-90 pl-6 leading-snug">{descripcion}</p>
+            <p className="text-xs opacity-90 pl-6 leading-snug">{descripcion}</p>
           )}
         </div>
 
         <div className="px-3 py-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)]">
-          <span className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
             Registro Seleccionado
           </span>
           <p className="text-xs font-bold text-[var(--text-main)] font-mono mt-0.5 break-words">

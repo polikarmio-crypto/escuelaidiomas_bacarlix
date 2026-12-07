@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PersonalAdministrativo;
 use App\Models\Usuario;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -13,20 +14,13 @@ use Illuminate\Support\Facades\Schema;
 
 class PersonalAdministrativoController extends Controller
 {
-    private const ROLES_PERMITIDOS_ACCESO = ['ADMINISTRADOR', 'ADMIN', 'JEFE_ACADEMICO'];
+    private const ROLES_PERMITIDOS_ACCESO = ['ADMIN', 'JEFE_ACADEMICO'];
     private const ROLES_VALIDOS           = ['administrador', 'jefe_academico', 'cajero', 'almacenero'];
     private const ROLES_JEFE              = ['cajero', 'almacenero'];
 
     private function normalizarRolSistema(?string $rol): string
     {
-        $clean = strtoupper(str_replace(['_', ' ', '-'], '', trim((string) $rol)));
-        return match ($clean) {
-            'ADMIN', 'ADMINISTRADOR' => 'ADMINISTRADOR',
-            'JEFEACADEMICO'          => 'JEFE_ACADEMICO',
-            'CAJERO'                 => 'CAJERO',
-            'ALMACENERO'             => 'ALMACENERO',
-            default                  => strtoupper(trim((string) $rol)),
-        };
+        return \App\Http\Middleware\RoleMiddleware::normalizarRol($rol);
     }
 
     private function autenticarSolicitante(Request $request): ?array
@@ -45,7 +39,7 @@ class PersonalAdministrativoController extends Controller
     private function puedeGestionarRol(string $rolSolicitante, string $rolObjetivo): bool
     {
         $rolObj = strtolower(trim($rolObjetivo));
-        if ($rolSolicitante === 'ADMINISTRADOR') {
+        if ($rolSolicitante === 'ADMIN') {
             return in_array($rolObj, self::ROLES_VALIDOS, true);
         }
         if ($rolSolicitante === 'JEFE_ACADEMICO') {
@@ -66,6 +60,21 @@ class PersonalAdministrativoController extends Controller
         }
 
         $query = PersonalAdministrativo::query()
+            ->select([
+                'id',
+                'usuario_id',
+                'nombres',
+                'apellidos',
+                'grado_cargo',
+                'ci',
+                'telefono',
+                'email',
+                'rol',
+                'area_asignada',
+                'estado',
+                'created_at',
+                'updated_at',
+            ])
             ->with('usuario:id_usuario,email_usuario,rol_usuario,estado_usuario,ultimo_acceso_usuario');
 
         if ($request->filled('rol')) {
@@ -76,8 +85,8 @@ class PersonalAdministrativoController extends Controller
             $query->where('estado', strtolower(trim($request->estado)));
         }
 
-        if ($request->filled('search')) {
-            $s = trim($request->search);
+        $s = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($s !== '') {
             $query->where(function ($q) use ($s) {
                 $q->where('nombres', 'ilike', "%{$s}%")
                   ->orWhere('apellidos', 'ilike', "%{$s}%")
@@ -88,10 +97,9 @@ class PersonalAdministrativoController extends Controller
             });
         }
 
-        $perPage = max(1, min(200, (int) ($request->per_page ?? 50)));
-        $personal = $query->orderBy('apellidos')->orderBy('nombres')->paginate($perPage);
+        $query->orderBy('apellidos')->orderBy('nombres')->orderBy('id');
 
-        return response()->json($personal);
+        return response()->json(BatchPaginator::paginate($query, $request));
     }
 
     public function show(Request $request, $id)
@@ -166,7 +174,7 @@ class PersonalAdministrativoController extends Controller
                 'nombre_usuario'   => mb_substr($nombreCompleto, 0, 100),
                 'email_usuario'    => strtolower(trim($validated['email'])),
                 'password_usuario' => Hash::make($validated['password']),
-                'rol_usuario'      => strtoupper($rolObjetivo),
+                'rol_usuario'      => $this->normalizarRolSistema($rolObjetivo),
                 'estado_usuario'   => 'Activo',
             ]);
 
@@ -284,7 +292,7 @@ class PersonalAdministrativoController extends Controller
                     $updateUsuario = [
                         'nombre_usuario' => mb_substr($nombreCompleto, 0, 100),
                         'email_usuario'  => $personal->email,
-                        'rol_usuario'    => strtoupper($rolNuevo),
+                        'rol_usuario'    => $this->normalizarRolSistema($rolNuevo),
                     ];
                     if (!empty($validated['password'])) {
                         $updateUsuario['password_usuario'] = Hash::make($validated['password']);

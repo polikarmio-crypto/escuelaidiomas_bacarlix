@@ -58,7 +58,8 @@ interface AlumnoCalificacion {
 }
 
 export default function CalificacionesPage() {
-  const { rolActivo, esDocente, esJefeAcademico, esEstudiante, esAdmin, rolConfig, usuario } = useAuthRole();
+  const { rolActivo, esDocente, esJefeAcademico, esEstudiante, esAdmin, esSecretaria, hidratado, autenticado, token, rolConfig, usuario } = useAuthRole();
+  const puedeVerCalificaciones = esDocente || esJefeAcademico || esAdmin || esSecretaria || esEstudiante;
   const puedeCalificar = esDocente || esJefeAcademico || esAdmin;
 
   const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 56, minItems: 4, maxItems: 25 });
@@ -201,18 +202,19 @@ export default function CalificacionesPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerCalificaciones) return;
     const ctrl = new AbortController();
     cargarParalelos(ctrl.signal);
     return () => ctrl.abort();
-  }, [esDocente, usuario.id_docente, usuario.email, rolActivo]);
+  }, [hidratado, autenticado, token, puedeVerCalificaciones, esDocente, usuario.id_docente, usuario.email, rolActivo]);
 
   useEffect(() => {
-    if (!idParaleloSeleccionado) return;
+    if (!hidratado || !autenticado || !token || !puedeVerCalificaciones || !idParaleloSeleccionado) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarNotasParalelo(idParaleloSeleccionado, false, ctrl.signal);
     return () => ctrl.abort();
-  }, [idParaleloSeleccionado]);
+  }, [hidratado, autenticado, token, puedeVerCalificaciones, idParaleloSeleccionado]);
 
   const idiomasDisponibles = useMemo(() => {
     const set = new Set<string>();
@@ -379,7 +381,7 @@ export default function CalificacionesPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Award className="w-3.5 h-3.5" />
             <span>SACA / Calificaciones</span>
           </div>
@@ -388,7 +390,7 @@ export default function CalificacionesPage() {
             <>
               <div className="h-4 w-[1px] bg-[var(--border-fine)] shrink-0" />
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden sm:inline">Idioma:</span>
+                <span className="text-xs font-bold text-[var(--text-dim)] uppercase hidden sm:inline">Idioma:</span>
                 <select
                   value={filtroIdioma}
                   onChange={(e) => setFiltroIdioma(e.target.value)}
@@ -402,7 +404,7 @@ export default function CalificacionesPage() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden md:inline">Paralelo:</span>
+                <span className="text-xs font-bold text-[var(--text-dim)] uppercase hidden md:inline">Paralelo:</span>
                 <select
                   value={idParaleloSeleccionado}
                   onChange={(e) => setIdParaleloSeleccionado(e.target.value)}
@@ -531,17 +533,17 @@ export default function CalificacionesPage() {
                               {item.estudiante.nombre_completo}
                             </span>
                             {item.estudiante.es_mejor_promedio && (
-                              <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-[9px] font-black shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-xs font-black shrink-0">
                                 ★ Mejor promedio {item.estudiante.mejor_promedio_idioma || ''}
                               </span>
                             )}
                           </div>
                           {item.estudiante.grado_militar ? (
-                            <span className="text-[10px] text-[var(--military-gold-primary)] font-bold flex items-center gap-1 font-mono truncate max-w-[200px] leading-tight mt-0.5">
+                            <span className="text-xs text-[var(--military-gold-primary)] font-bold flex items-center gap-1 font-mono truncate max-w-[200px] leading-tight mt-0.5">
                               <Shield className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{item.estudiante.grado_militar}</span>
                             </span>
                           ) : (
-                            <span className="text-[10px] text-[var(--text-dim)] font-mono block leading-tight mt-0.5">CIVIL</span>
+                            <span className="text-xs text-[var(--text-dim)] font-mono block leading-tight mt-0.5">CIVIL</span>
                           )}
                         </td>
                         <td className="font-mono text-[var(--text-muted)] font-semibold text-xs whitespace-nowrap">
@@ -567,7 +569,7 @@ export default function CalificacionesPage() {
                               {primerLibro.nota_final}
                             </span>
                           ) : (
-                            <span className="text-[var(--text-dim)] font-normal text-[11px]">Pendiente</span>
+                            <span className="text-[var(--text-dim)] font-normal text-xs">Pendiente</span>
                           )}
                         </td>
                         <td className="text-center whitespace-nowrap">
@@ -584,7 +586,7 @@ export default function CalificacionesPage() {
                               {primerLibro.estado_libro}
                             </span>
                           ) : (
-                            <span className="text-[var(--text-dim)] text-[10px]">Sin registro</span>
+                            <span className="text-[var(--text-dim)] text-xs">Sin registro</span>
                           )}
                         </td>
                         {puedeCalificar && (
@@ -606,7 +608,7 @@ export default function CalificacionesPage() {
                                 <span>Calificar</span>
                               </button>
                             ) : (
-                              <span className="text-[var(--text-dim)] text-[10px]">—</span>
+                              <span className="text-[var(--text-dim)] text-xs">—</span>
                             )}
                           </td>
                         )}
@@ -703,11 +705,11 @@ export default function CalificacionesPage() {
                     </h3>
                   </div>
                   {alumnoSeleccionado.estudiante.es_mejor_promedio && alumnoSeleccionado.estudiante.mejor_promedio_badge && (
-                    <span className="inline-block mt-1 px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-[9px] font-black">
+                    <span className="inline-block mt-1 px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-xs font-black">
                       ★ {alumnoSeleccionado.estudiante.mejor_promedio_badge}
                     </span>
                   )}
-                  <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-dim)] font-mono mt-0.5">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-dim)] font-mono mt-0.5">
                     <span>CI: {alumnoSeleccionado.estudiante.ci}</span>
                     <span>&bull;</span>
                     <span className="text-[var(--military-gold-primary)] font-bold">
@@ -722,7 +724,7 @@ export default function CalificacionesPage() {
                 return (
                   <div className="flex flex-col gap-2 flex-1">
                     <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)]">
-                      <div className="text-[10px] uppercase font-bold text-[var(--text-dim)]">Libro Evaluado</div>
+                      <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Libro Evaluado</div>
                       <div className="text-xs font-bold text-[var(--text-main)] truncate mt-0.5">
                         {primerLibro?.libro || 'Sin libro asignado en este curso'}
                       </div>
@@ -730,34 +732,34 @@ export default function CalificacionesPage() {
 
                     <div className="grid grid-cols-3 gap-1.5">
                       <div className="bg-[var(--bg-surface-elevated)] p-1.5 rounded border border-[var(--border-fine)] text-center">
-                        <div className="text-[9px] uppercase font-bold text-[var(--text-dim)]">Examen</div>
+                        <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Examen</div>
                         <div className="text-sm font-mono font-bold text-[var(--text-main)] mt-0.5">
                           {primerLibro?.nota_examen ?? '—'}
                         </div>
-                        <div className="text-[8px] text-[var(--text-dim)] font-mono">80%</div>
+                        <div className="text-xs text-[var(--text-dim)] font-mono">80%</div>
                       </div>
 
                       <div className="bg-[var(--bg-surface-elevated)] p-1.5 rounded border border-[var(--border-fine)] text-center">
-                        <div className="text-[9px] uppercase font-bold text-[var(--text-dim)]">Oral</div>
+                        <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Oral</div>
                         <div className="text-sm font-mono font-bold text-[var(--text-main)] mt-0.5">
                           {primerLibro?.nota_oral ?? '—'}
                         </div>
-                        <div className="text-[8px] text-[var(--text-dim)] font-mono">10%</div>
+                        <div className="text-xs text-[var(--text-dim)] font-mono">10%</div>
                       </div>
 
                       <div className="bg-[var(--bg-surface-elevated)] p-1.5 rounded border border-[var(--border-fine)] text-center">
-                        <div className="text-[9px] uppercase font-bold text-[var(--text-dim)]">Part.</div>
+                        <div className="text-xs uppercase font-bold text-[var(--text-dim)]">Part.</div>
                         <div className="text-sm font-mono font-bold text-[var(--text-main)] mt-0.5">
                           {primerLibro?.nota_participacion ?? '—'}
                         </div>
-                        <div className="text-[8px] text-[var(--text-dim)] font-mono">10%</div>
+                        <div className="text-xs text-[var(--text-dim)] font-mono">10%</div>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded border border-[var(--border-accent)] bg-[var(--military-gold-subtle)] flex items-center justify-between">
                       <div>
-                        <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Nota Final Ponderada</div>
-                        <div className="text-[10px] text-[var(--text-dim)] font-mono">Mínimo aprobación: 71.0</div>
+                        <div className="text-xs uppercase font-bold text-[var(--text-muted)]">Nota Final Ponderada</div>
+                        <div className="text-xs text-[var(--text-dim)] font-mono">Mínimo aprobación: 71.0</div>
                       </div>
                       <div className="text-right">
                         <div className="text-xl font-mono font-black text-[var(--text-main)]">
@@ -811,10 +813,10 @@ export default function CalificacionesPage() {
           )}
 
           <div className="pt-2 mt-auto border-t border-[var(--border-subtle)]">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] mb-1 font-mono">
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-dim)] mb-1 font-mono">
               Balance del Curso
             </div>
-            <div className="grid grid-cols-2 gap-1 text-[11px] font-mono">
+            <div className="grid grid-cols-2 gap-1 text-xs font-mono">
               <div className="flex justify-between bg-[var(--bg-surface-elevated)] p-1.5 rounded">
                 <span className="text-[var(--text-dim)]">Promedio:</span>
                 <span className="font-bold text-[var(--text-main)]">{statsParalelo.promedio}</span>
@@ -1039,7 +1041,7 @@ export default function CalificacionesPage() {
                         {r.estudiante.nombre_completo}
                       </span>
                       {r.estudiante.grado_militar && (
-                        <span className="block text-[9px] text-amber-700 dark:text-amber-300 font-semibold">
+                        <span className="block text-xs text-amber-700 dark:text-amber-300 font-semibold">
                           {r.estudiante.grado_militar}
                         </span>
                       )}

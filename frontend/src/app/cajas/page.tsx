@@ -25,16 +25,27 @@ import {
   Check
 } from 'lucide-react';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
 import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
+const esBecaExentaPago = (p: any): boolean =>
+  Boolean(p?.es_beca_exenta) ||
+  Number(p?.monto_pago ?? 0) <= 0 ||
+  String(p?.estado_pago || '').toUpperCase().includes('EXENTO') ||
+  String(p?.metodo_pago || '').toUpperCase().includes('BECA');
+
+const formatearMontoPago = (p: any): string =>
+  p?.monto_formateado ||
+  (esBecaExentaPago(p)
+    ? 'Bs. 0.00 (Beca 100% Exenta)'
+    : `Bs. ${Number(p?.monto_pago ?? 0).toFixed(2)}`);
+
 export default function CajasPage() {
-  const { esCajero, esEstudiante, esAdmin, usuario, rolConfig } = useAuthRole();
-  const puedeOperarCaja = esCajero || esAdmin;
+  const { esCajero, esEstudiante, esAdmin, esJefeAcademico, hidratado, autenticado, token, usuario, rolConfig } = useAuthRole();
+  const puedeOperarCaja = esCajero || esAdmin || esJefeAcademico;
 
   const [activeTab, setActiveTab] = useState<'ventanilla' | 'cobro' | 'historial' | 'arqueo'>('ventanilla');
 
@@ -76,7 +87,21 @@ export default function CajasPage() {
 
   const [busquedaHistorial, setBusquedaHistorial] = useState('');
   const [pageHistorial, setPageHistorial] = useState(1);
-  const { pageSize: pageSizeHistorial, containerRef: containerRefHistorial } = useDynamicPagination({ rowHeight: 56, minItems: 4, maxItems: 25 });
+  const pageSizeHistorial = 10;
+  const [metaHistorial, setMetaHistorial] = useState({ total: 0, last_page: 1, from: 0, to: 0 });
+  const [resumenFinanciero, setResumenFinanciero] = useState<{
+    total_recaudado_bs: number;
+    total_transacciones: number;
+    total_becas_exentas: number;
+    por_concepto: Array<{ concepto_pago: string; cantidad: number; total: number }>;
+    por_caja: Array<{ nombre_caja: string; cantidad: number; total: number }>;
+  }>({
+    total_recaudado_bs: 0,
+    total_transacciones: 0,
+    total_becas_exentas: 0,
+    por_concepto: [],
+    por_caja: [],
+  });
 
   const [comprobanteEmitido, setComprobanteEmitido] = useState<any | null>(null);
 
@@ -93,6 +118,7 @@ export default function CajasPage() {
     bypassCache = false,
     externalSignal?: AbortSignal
   ) => {
+    if (!hidratado || !autenticado || !token) return;
     let signal = externalSignal;
     if (!signal) {
       if (activeAbortRef.current) activeAbortRef.current.abort();
@@ -108,7 +134,11 @@ export default function CajasPage() {
       ? `${API_BASE}/cajas/cola-espera?id_caja=${activeCaja}`
       : `${API_BASE}/cajas/cola-espera`;
     const urlMetricas = `${API_BASE}/cajas/metricas`;
-    const urlPagos = `${API_BASE}/cajas/pagos?per_page=100`;
+    const paramsPagos = new URLSearchParams({ page: String(pageHistorial) });
+    if (busquedaHistorial.trim()) {
+      paramsPagos.set('q', busquedaHistorial.trim());
+    }
+    const urlPagos = `${API_BASE}/cajas/pagos?${paramsPagos.toString()}`;
 
     const applyCajas = (dataC: any) => {
       const lista = Array.isArray(dataC) ? dataC : (dataC?.data || []);
@@ -120,15 +150,32 @@ export default function CajasPage() {
     const applyPagos = (dataP: any) => {
       const listaP = Array.isArray(dataP) ? dataP : (dataP?.data || []);
       setPagos(listaP);
+      if (dataP?.meta) {
+        setMetaHistorial({
+          total: Number(dataP.meta.total ?? listaP.length),
+          last_page: Math.max(1, Number(dataP.meta.last_page ?? 1)),
+          from: Number(dataP.meta.from ?? 0),
+          to: Number(dataP.meta.to ?? 0),
+        });
+      }
+      if (dataP?.resumen_financiero) {
+        setResumenFinanciero({
+          total_recaudado_bs: Number(dataP.resumen_financiero.total_recaudado_bs ?? 0),
+          total_transacciones: Number(dataP.resumen_financiero.total_transacciones ?? 0),
+          total_becas_exentas: Number(dataP.resumen_financiero.total_becas_exentas ?? 0),
+          por_concepto: Array.isArray(dataP.resumen_financiero.por_concepto) ? dataP.resumen_financiero.por_concepto : [],
+          por_caja: Array.isArray(dataP.resumen_financiero.por_caja) ? dataP.resumen_financiero.por_caja : [],
+        });
+      }
     };
 
-    const cachedCajas = !bypassCache ? getCachedData<any>(urlCajas) : null;
-    const cachedPagos = !bypassCache ? getCachedData<any>(urlPagos) : null;
-    if (cachedCajas || cachedPagos) {
+    const cachedCajas = (!bypassCache && puedeOperarCaja) ? getCachedData<any>(urlCajas) : null;
+    const cachedPagos = (!bypassCache && puedeOperarCaja) ? getCachedData<any>(urlPagos) : null;
+    const cachedCola = !bypassCache ? getCachedData<any>(urlCola) : null;
+    const cachedMetricas = !bypassCache ? getCachedData<any>(urlMetricas) : null;
+    if (cachedCajas || cachedPagos || cachedCola || cachedMetricas) {
       if (cachedCajas) applyCajas(cachedCajas.data);
       if (cachedPagos) applyPagos(cachedPagos.data);
-      const cachedCola = getCachedData<any>(urlCola);
-      const cachedMetricas = getCachedData<any>(urlMetricas);
       if (cachedCola) setColaEspera(cachedCola.data?.cola_espera || cachedCola.data?.cola_atencion || []);
       if (cachedMetricas) setMetricas(cachedMetricas.data);
       setLoading(false);
@@ -138,10 +185,18 @@ export default function CajasPage() {
 
     try {
       const [dataC, dataQ, dataM, dataP] = await Promise.all([
-        swrFetchJson<any>(urlCajas, { signal, bypassCache, onCacheHit: applyCajas }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>(urlCola, { signal, bypassCache, onCacheHit: (d) => setColaEspera(d?.cola_espera || d?.cola_atencion || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>(urlMetricas, { signal, bypassCache, onCacheHit: (d) => setMetricas(d) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>(urlPagos, { signal, bypassCache, onCacheHit: applyPagos }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        puedeOperarCaja
+          ? swrFetchJson<any>(urlCajas, { signal, bypassCache, onCacheHit: applyCajas }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        (puedeOperarCaja || esEstudiante)
+          ? swrFetchJson<any>(urlCola, { signal, bypassCache, onCacheHit: (d) => setColaEspera(d?.cola_espera || d?.cola_atencion || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        (puedeOperarCaja || esEstudiante)
+          ? swrFetchJson<any>(urlMetricas, { signal, bypassCache, onCacheHit: (d) => setMetricas(d) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        puedeOperarCaja
+          ? swrFetchJson<any>(urlPagos, { signal, bypassCache, onCacheHit: applyPagos }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
       ]);
 
       if (signal.aborted) return;
@@ -159,6 +214,7 @@ export default function CajasPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || (!puedeOperarCaja && !esEstudiante)) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarDatosCaja(undefined, undefined, false, ctrl.signal);
@@ -170,9 +226,13 @@ export default function CajasPage() {
       ctrl.abort();
       clearInterval(interval);
     };
-  }, [cajaActivaId, filtrarPorVentanilla]);
+  }, [hidratado, autenticado, token, puedeOperarCaja, esEstudiante, cajaActivaId, filtrarPorVentanilla, pageHistorial, busquedaHistorial]);
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeOperarCaja) {
+      setEstudiantesSugerencias([]);
+      return;
+    }
     const q = cobroDirectoEstudiante.trim();
     if (q.length < 2) {
       setEstudiantesSugerencias([]);
@@ -182,7 +242,7 @@ export default function CajasPage() {
     const timer = setTimeout(async () => {
       setBuscandoEstudiantes(true);
       try {
-        const res = await fetch(`${API_BASE}/estudiantes?q=${encodeURIComponent(q)}&per_page=8`, { signal: ctrl.signal });
+        const res = await fetch(`${API_BASE}/estudiantes?q=${encodeURIComponent(q)}&page=1`, { signal: ctrl.signal });
         if (res.ok) {
           const json = await res.json();
           if (!ctrl.signal.aborted) {
@@ -205,20 +265,9 @@ export default function CajasPage() {
 
   const handleSolicitarFicha = async () => {
     try {
-      let idEst = usuario?.id_estudiante;
-      if (!idEst && usuario?.email) {
-        try {
-          const resEst = await fetch(`${API_BASE}/estudiantes?email=${encodeURIComponent(usuario.email)}`);
-          if (resEst.ok) {
-            const d = await resEst.json();
-            const list = d.data || (Array.isArray(d) ? d : []);
-            const match = list.find((e: any) => e.email_estudiante?.toLowerCase() === usuario.email.toLowerCase()) || list[0];
-            if (match) idEst = match.id_estudiante;
-          }
-        } catch (e) {}
-      }
+      const idEst = usuario?.id_estudiante;
       if (!idEst) {
-        idEst = usuario?.id_estudiante || 11;
+        throw new Error('Su usuario no tiene un expediente de estudiante vinculado para emitir ficha.');
       }
       const res = await fetch(`${API_BASE}/cajas/ficha`, {
         method: 'POST',
@@ -296,6 +345,8 @@ export default function CajasPage() {
           id_ficha: turnoEnAtencion.id_ficha,
           id_tipo_pago: formPago.id_tipo_pago,
           monto_pago: formPago.monto,
+          metodo_pago: formPago.metodo,
+          observacion_pago: formPago.monto <= 0 ? 'Beca Militar 100% Exenta' : 'Pago procesado en ventanilla',
         }),
       });
       const data = await res.json();
@@ -346,22 +397,16 @@ export default function CajasPage() {
           id_caja: cajaActivaId,
           id_tipo_pago: formDirecto.id_tipo_pago,
           monto_pago: formDirecto.monto,
-          ...(obsTrim ? { observacion: obsTrim } : {}),
+          metodo_pago: formDirecto.metodo,
+          ...(obsTrim ? { observacion_pago: obsTrim } : {}),
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !data.data) {
         throw new Error(data.error || 'Error al registrar cobro directo.');
       }
 
-      const pagoCreado = data.data || {
-        id_pago: Math.floor(1000 + Math.random() * 9000),
-        monto_pago: formDirecto.monto,
-        fecha_pago: new Date().toISOString(),
-        tipoPago: { nombre_tipo_pago: formDirecto.concepto },
-        estudiante: { nombre_estudiante: cobroDirectoEstudiante },
-        caja: { nombre_caja: cajas.find((c) => c.id_caja === cajaActivaId)?.nombre_caja || 'Ventanilla' },
-      };
+      const pagoCreado = data.data;
 
       setComprobanteEmitido(pagoCreado);
       mostrarMensaje('ok', 'Cobro registrado exitosamente en caja.');
@@ -375,23 +420,8 @@ export default function CajasPage() {
     }
   };
 
-  const historialFiltrado = useMemo(() => {
-    const q = busquedaHistorial.toLowerCase().trim();
-    return pagos.filter((p) => {
-      if (!q) return true;
-      const nom = `${p.estudiante?.nombre_estudiante || ''} ${p.estudiante?.apellido_estudiante || ''}`.toLowerCase();
-      const ci = (p.estudiante?.ci_estudiante || '').toLowerCase();
-      const tipo = (p.tipoPago?.nombre_tipo_pago || '').toLowerCase();
-      const id = String(p.id_pago || '');
-      return nom.includes(q) || ci.includes(q) || tipo.includes(q) || id.includes(q);
-    });
-  }, [pagos, busquedaHistorial]);
-
-  const totalPagesHistorial = Math.max(1, Math.ceil(historialFiltrado.length / pageSizeHistorial));
-  const historialPaginado = useMemo(() => {
-    const start = (pageHistorial - 1) * pageSizeHistorial;
-    return historialFiltrado.slice(start, start + pageSizeHistorial);
-  }, [historialFiltrado, pageHistorial, pageSizeHistorial]);
+  const totalPagesHistorial = Math.max(1, metaHistorial.last_page);
+  const historialPaginado = pagos;
 
   useEffect(() => {
     if (pageHistorial > totalPagesHistorial) {
@@ -400,39 +430,33 @@ export default function CajasPage() {
   }, [pageHistorial, totalPagesHistorial]);
 
   const arqueoStats = useMemo(() => {
-    let totalBs = 0;
-    let totalTransacciones = pagos.length;
-    let desglosePorConcepto: Record<string, { cantidad: number; total: number }> = {};
-    let desglosePorCaja: Record<string, { cantidad: number; total: number }> = {};
+    const desglosePorConcepto: Record<string, { cantidad: number; total: number }> = {};
+    const desglosePorCaja: Record<string, { cantidad: number; total: number }> = {};
 
-    pagos.forEach((p) => {
-      const monto = Number(p.monto_pago) || 0;
-      totalBs += monto;
+    resumenFinanciero.por_concepto.forEach((item) => {
+      desglosePorConcepto[item.concepto_pago || 'Arancel General'] = {
+        cantidad: Number(item.cantidad || 0),
+        total: Number(item.total || 0),
+      };
+    });
 
-      const concepto = p.tipoPago?.nombre_tipo_pago || 'Arancel General';
-      if (!desglosePorConcepto[concepto]) {
-        desglosePorConcepto[concepto] = { cantidad: 0, total: 0 };
-      }
-      desglosePorConcepto[concepto].cantidad += 1;
-      desglosePorConcepto[concepto].total += monto;
-
-      const nombreCaja = p.caja?.nombre_caja || `Ventanilla ${p.id_caja || 1}`;
-      if (!desglosePorCaja[nombreCaja]) {
-        desglosePorCaja[nombreCaja] = { cantidad: 0, total: 0 };
-      }
-      desglosePorCaja[nombreCaja].cantidad += 1;
-      desglosePorCaja[nombreCaja].total += monto;
+    resumenFinanciero.por_caja.forEach((item) => {
+      desglosePorCaja[item.nombre_caja || 'N/A'] = {
+        cantidad: Number(item.cantidad || 0),
+        total: Number(item.total || 0),
+      };
     });
 
     return {
-      totalBs,
-      totalTransacciones,
+      totalBs: Number(resumenFinanciero.total_recaudado_bs || 0),
+      totalTransacciones: Number(resumenFinanciero.total_transacciones || 0),
+      totalBecasExentas: Number(resumenFinanciero.total_becas_exentas || 0),
       desglosePorConcepto,
       desglosePorCaja,
       fechaCorte: new Date().toLocaleDateString('es-BO', { day: '2-digit', month: 'long', year: 'numeric' }),
       horaCorte: new Date().toLocaleTimeString('es-BO'),
     };
-  }, [pagos]);
+  }, [resumenFinanciero]);
 
   const handleEjecutarArqueo = () => {
     setArqueoConfirmado({
@@ -464,7 +488,7 @@ export default function CajasPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Landmark className="w-3.5 h-3.5" />
             <span>SACA / Cajas</span>
           </div>
@@ -476,7 +500,7 @@ export default function CajasPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('ventanilla')}
-                className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-bold transition-all duration-200 ${
+                className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold transition-all duration-200 ${
                   activeTab === 'ventanilla'
                     ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
@@ -488,7 +512,7 @@ export default function CajasPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('cobro')}
-                className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-bold transition-all duration-200 ${
+                className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold transition-all duration-200 ${
                   activeTab === 'cobro'
                     ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
@@ -500,7 +524,7 @@ export default function CajasPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('historial')}
-                className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-bold transition-all duration-200 ${
+                className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold transition-all duration-200 ${
                   activeTab === 'historial'
                     ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
@@ -512,7 +536,7 @@ export default function CajasPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('arqueo')}
-                className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-bold transition-all duration-200 ${
+                className={`px-2.5 py-0.5 rounded text-xs font-mono font-bold transition-all duration-200 ${
                   activeTab === 'arqueo'
                     ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
@@ -593,10 +617,10 @@ export default function CajasPage() {
                   <span>Trámite Regular / Matrícula</span>
                   {tipoTramiteFicha === 'regular' && <span className="w-2 h-2 rounded-[1px] bg-[#F59E0B]" />}
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-tight">
+                <p className="text-xs text-[var(--text-muted)] leading-tight">
                   Inscripciones, mensualidades y títulos.
                 </p>
-                <span className="inline-block mt-2 text-[10px] font-mono text-[#1B3B2B] dark:text-[#F59E0B] font-bold bg-[var(--bg-surface-elevated)] border border-[var(--border-fine)] px-1.5 py-0.5 rounded-[2px]">
+                <span className="inline-block mt-2 text-xs font-mono text-[#1B3B2B] dark:text-[#F59E0B] font-bold bg-[var(--bg-surface-elevated)] border border-[var(--border-fine)] px-1.5 py-0.5 rounded-[2px]">
                   {usuario?.subtitulo?.toLowerCase().includes('militar') || usuario?.nombre?.includes('Cad.') ? 'Ventanilla 1 - Militar' : 'Ventanilla 2 - Civiles'}
                 </span>
               </button>
@@ -614,10 +638,10 @@ export default function CajasPage() {
                   <span>Adquisición Libros</span>
                   {tipoTramiteFicha === 'libros' && <span className="w-2 h-2 rounded-[1px] bg-[#F59E0B]" />}
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-tight">
+                <p className="text-xs text-[var(--text-muted)] leading-tight">
                   Texto guía oficial y bibliografía.
                 </p>
-                <span className="inline-block mt-2 text-[10px] font-mono text-[#D97706] dark:text-[#F59E0B] font-bold bg-[var(--bg-surface-elevated)] border border-[var(--border-fine)] px-1.5 py-0.5 rounded-[2px]">
+                <span className="inline-block mt-2 text-xs font-mono text-[#D97706] dark:text-[#F59E0B] font-bold bg-[var(--bg-surface-elevated)] border border-[var(--border-fine)] px-1.5 py-0.5 rounded-[2px]">
                   Ventanilla 3 - Material & Libros
                 </span>
               </button>
@@ -625,7 +649,7 @@ export default function CajasPage() {
 
             {miFicha ? (
               <div className="bg-[var(--bg-surface)] border border-[var(--border-fine)] border-t-4 border-t-[#D97706] dark:border-t-[#F59E0B] rounded-[2px] p-4 space-y-1.5 max-w-xs mx-auto shadow-xs">
-                <span className="text-[10px] font-bold text-[#D97706] dark:text-[#F59E0B] uppercase tracking-widest font-mono">
+                <span className="text-xs font-bold text-[#D97706] dark:text-[#F59E0B] uppercase tracking-widest font-mono">
                   Su Turno Asignado
                 </span>
                 <div className="text-4xl font-black font-mono text-[var(--text-main)] py-0.5">
@@ -638,7 +662,7 @@ export default function CajasPage() {
                   Ventanilla: <strong className="text-[var(--text-main)] font-mono">{miFicha.caja?.nombre_caja || (miFicha.id_caja === 3 ? 'Ventanilla 3 - Material & Libros' : (miFicha.id_caja === 1 ? 'Ventanilla 1 - Militar' : 'Ventanilla 2 - Civiles'))}</strong>
                 </p>
                 {miFicha.hora_llegada_ficha && (
-                  <p className="text-[10px] text-[var(--text-muted)] font-mono">
+                  <p className="text-xs text-[var(--text-muted)] font-mono">
                     Hora: {new Date(miFicha.hora_llegada_ficha).toLocaleTimeString()}
                   </p>
                 )}
@@ -665,22 +689,22 @@ export default function CajasPage() {
           <div className="border border-[var(--border-fine)] rounded-[2px] bg-[var(--bg-card)] shadow-xs overflow-hidden shrink-0 mb-2">
             <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--border-fine)]">
               <div className="p-2 bg-[var(--bg-card)]">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">En Sala de Espera</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">En Sala de Espera</span>
                 <p className="text-base sm:text-lg font-black font-mono text-[var(--text-main)] leading-none mt-0.5">{colaEspera.length}</p>
               </div>
               <div className="p-2 bg-[var(--bg-card)]">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Tiempo Medio Espera</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Tiempo Medio Espera</span>
                 <p className="text-base sm:text-lg font-black font-mono text-[#D97706] dark:text-[#F59E0B] leading-none mt-0.5">
                   {Math.max(0, Math.min(120, Math.round(Number(metricas?.promedio_espera_minutos_Wq) || 0)))} min
                 </p>
               </div>
               <div className="p-2 bg-[var(--bg-card)]">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Recaudación Total Hoy</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Recaudación Total Hoy</span>
                 <p className="text-base sm:text-lg font-black font-mono text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">{arqueoStats.totalBs} Bs.</p>
               </div>
               <div className="p-2 bg-[var(--bg-card)]">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Cobros Registrados</span>
-                <p className="text-base sm:text-lg font-black font-mono text-[var(--text-main)] leading-none mt-0.5">{pagos.length}</p>
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] block truncate font-sans">Cobros Registrados</span>
+                <p className="text-base sm:text-lg font-black font-mono text-[var(--text-main)] leading-none mt-0.5">{arqueoStats.totalTransacciones}</p>
               </div>
             </div>
           </div>
@@ -713,7 +737,7 @@ export default function CajasPage() {
                   {turnoEnAtencion ? (
                     <div className="bg-[var(--bg-surface)] border border-[#D97706]/60 dark:border-[#F59E0B]/60 rounded-[2px] p-3 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[9px] font-bold uppercase text-[#D97706] dark:text-[#F59E0B] tracking-wider font-mono">
+                        <span className="text-xs font-bold uppercase text-[#D97706] dark:text-[#F59E0B] tracking-wider font-mono">
                           ● Atendiendo Actualmente
                         </span>
                         <span className="font-mono text-xs text-[var(--text-main)] bg-[var(--bg-card)] border border-[var(--border-fine)] px-2 py-0.5 rounded-[2px] font-bold">
@@ -728,7 +752,7 @@ export default function CajasPage() {
                       </h4>
 
                       {turnoEnAtencion.hora_inicio_atencion_ficha && (
-                        <p className="text-[10px] text-[var(--text-muted)] font-mono">
+                        <p className="text-xs text-[var(--text-muted)] font-mono">
                           Inicio de Convocatoria: {new Date(turnoEnAtencion.hora_inicio_atencion_ficha).toLocaleTimeString()}
                         </p>
                       )}
@@ -766,7 +790,7 @@ export default function CajasPage() {
                       <UserCheck className="w-8 h-8 text-[var(--text-muted)] mx-auto opacity-40" />
                       <div>
                         <p className="text-xs font-bold text-[var(--text-main)]">Ventanilla Despejada</p>
-                        <p className="text-[11px] text-[var(--text-muted)]">Presione para convocar al siguiente estudiante en cola</p>
+                        <p className="text-xs text-[var(--text-muted)]">Presione para convocar al siguiente estudiante en cola</p>
                       </div>
                       <button
                         onClick={handleLlamarSiguiente}
@@ -779,7 +803,7 @@ export default function CajasPage() {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-[var(--border-fine)] text-[10.5px] font-mono text-[var(--text-muted)] flex justify-between">
+                <div className="pt-3 border-t border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)] flex justify-between">
                   <span>Operador: <strong className="text-[var(--text-main)]">{usuario?.nombre || 'Cajero'}</strong></span>
                   <span className="text-emerald-600 dark:text-emerald-400 font-bold">Ventanilla Online</span>
                 </div>
@@ -792,7 +816,7 @@ export default function CajasPage() {
                       <Users className="w-3.5 h-3.5 text-[#D97706] dark:text-[#F59E0B]" />
                       Cola de Turnos en Espera ({colaEspera.length})
                     </h3>
-                    <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                    <span className="text-xs text-[var(--text-muted)] font-mono">
                       {filtrarPorVentanilla ? `Filtrando por ${cajas.find((c) => c.id_caja === cajaActivaId)?.nombre_caja || 'Mi Ventanilla'}` : 'Todas las ventanillas institucionales'}
                     </span>
                   </div>
@@ -844,7 +868,7 @@ export default function CajasPage() {
                                 </div>
                               </td>
                               <td className="whitespace-nowrap">
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                <span className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold ${
                                   tipoCliente === 'Militar'
                                     ? 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-700/50'
                                     : 'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-700/50'
@@ -852,13 +876,13 @@ export default function CajasPage() {
                                   {tipoCliente}
                                 </span>
                               </td>
-                              <td className="text-[11px] text-[var(--text-muted)] font-mono truncate max-w-[150px]">
+                              <td className="text-xs text-[var(--text-muted)] font-mono truncate max-w-[150px]">
                                 {ventanillaTxt}
                               </td>
-                              <td className="font-mono text-[10px] text-[var(--text-dim)] whitespace-nowrap">
+                              <td className="font-mono text-xs text-[var(--text-dim)] whitespace-nowrap">
                                 {horaTxt}
                               </td>
-                              <td className="text-right font-mono text-[11px] font-bold text-[#D97706] dark:text-[#F59E0B] whitespace-nowrap">
+                              <td className="text-right font-mono text-xs font-bold text-[#D97706] dark:text-[#F59E0B] whitespace-nowrap">
                                 {esperaMin !== undefined && esperaMin !== null ? `${esperaMin} min` : '—'}
                               </td>
                             </tr>
@@ -891,7 +915,7 @@ export default function CajasPage() {
                     Emisión instantánea de boletas arancelarias sin requerir ficha de espera previa.
                   </p>
                 </div>
-                <span className="px-2 py-0.5 bg-[var(--bg-surface)] border border-[var(--border-fine)] text-[10px] font-mono font-bold text-[#D97706] dark:text-[#F59E0B]">
+                <span className="px-2 py-0.5 bg-[var(--bg-surface)] border border-[var(--border-fine)] text-xs font-mono font-bold text-[#D97706] dark:text-[#F59E0B]">
                   OPERACIÓN CAJA RÁPIDA
                 </span>
               </div>
@@ -899,7 +923,7 @@ export default function CajasPage() {
               <form onSubmit={handleProcesarCobroDirecto} className="space-y-4 text-xs font-mono">
 
                 <div className="relative">
-                  <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                  <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                     Buscar Postulante o Estudiante (Nombre o C.I.) *
                   </label>
                   <div className="relative">
@@ -932,9 +956,9 @@ export default function CajasPage() {
                         >
                           <div>
                             <strong className="text-[var(--text-main)] block">{est.nombre_estudiante || est.nombres} {est.apellido_estudiante || est.apellidos}</strong>
-                            <span className="text-[10px] text-zinc-500">C.I. {est.ci_estudiante || est.ci} • {est.tipo_estudiante || 'Civil'}</span>
+                            <span className="text-xs text-zinc-500">C.I. {est.ci_estudiante || est.ci} • {est.tipo_estudiante || 'Civil'}</span>
                           </div>
-                          <span className="text-[10px] text-[#D97706] dark:text-[#F59E0B] font-bold">Seleccionar &gt;</span>
+                          <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-bold">Seleccionar &gt;</span>
                         </button>
                       ))}
                     </div>
@@ -943,7 +967,7 @@ export default function CajasPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                    <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                       Concepto Arancelario *
                     </label>
                     <select
@@ -970,7 +994,7 @@ export default function CajasPage() {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                    <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                       Monto a Cobrar (Bs.) *
                     </label>
                     <input
@@ -987,7 +1011,7 @@ export default function CajasPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                    <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                       Método de Pago
                     </label>
                     <select
@@ -1002,7 +1026,7 @@ export default function CajasPage() {
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                    <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                       Ventanilla Responsable
                     </label>
                     <select
@@ -1018,7 +1042,7 @@ export default function CajasPage() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-[var(--text-main)] uppercase block mb-1">
+                  <label className="text-xs font-bold text-[var(--text-main)] uppercase block mb-1">
                     Observación / Glosa (Opcional, 3-250 car.)
                   </label>
                   <input
@@ -1054,8 +1078,8 @@ export default function CajasPage() {
                   <h3 className="text-xs font-bold text-[var(--text-main)] uppercase tracking-wider font-sans">
                     Historial de Recaudaciones del Sistema
                   </h3>
-                  <span className="text-[10.5px] font-mono text-zinc-500">
-                    ({historialFiltrado.length} registros)
+                  <span className="text-xs font-mono text-zinc-500">
+                    ({metaHistorial.total} registros)
                   </span>
                 </div>
 
@@ -1063,7 +1087,7 @@ export default function CajasPage() {
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
                   <input
                     type="text"
-                    placeholder="Buscar por estudiante, CI o concepto..."
+                    placeholder="Buscar por estudiante, código EIE, recibo o concepto..."
                     value={busquedaHistorial}
                     onChange={(e) => {
                       setBusquedaHistorial(e.target.value);
@@ -1074,13 +1098,13 @@ export default function CajasPage() {
                 </div>
               </div>
 
-              <div ref={containerRefHistorial} className="flex-1 min-h-0 overflow-x-auto lg:overflow-y-hidden flex flex-col justify-between">
+              <div className="flex-1 min-h-0 overflow-x-auto lg:overflow-y-hidden flex flex-col justify-between">
                 <table className="compact-table min-w-[660px]">
                   <thead>
                     <tr>
-                      <th style={{ width: '45px' }}>N° Recibo</th>
+                      <th style={{ width: '90px' }}>N° Recibo</th>
                       <th>Postulante / Estudiante</th>
-                      <th>Concepto Arancelario</th>
+                      <th>Concepto & Método</th>
                       <th>Ventanilla</th>
                       <th>Fecha & Hora</th>
                       <th className="text-center">Estado</th>
@@ -1091,7 +1115,12 @@ export default function CajasPage() {
                     {loading && pagos.length === 0 ? (
                       <TableSkeletonRows rows={pageSizeHistorial} columns={7} rowHeight={56} />
                     ) : (
-                      historialPaginado.map((p) => (
+                      historialPaginado.map((p) => {
+                        const esBeca = esBecaExentaPago(p);
+                        const numRecibo = p.numero_recibo || `REC-${String(p.id_pago).padStart(6, '0')}`;
+                        const codEie = p.codigo_eie || p.estudiante?.codigo_eie || 'N/A';
+                        const nomEst = p.nombre_completo || p.estudiante?.nombre_completo || `${p.estudiante?.nombre_estudiante || 'Estudiante'} ${p.estudiante?.apellido_estudiante || ''}`.trim();
+                        return (
                         <tr
                           key={p.id_pago}
                           onClick={() => {
@@ -1101,38 +1130,48 @@ export default function CajasPage() {
                           title="Clic para imprimir Comprobante Individual de Pago"
                           className="row-2line min-h-[56px] h-[56px] cursor-pointer hover:bg-[var(--bg-surface-hover)]"
                         >
-                          <td className="font-mono font-bold text-[#D97706] dark:text-[#F59E0B] whitespace-nowrap">
-                            #{p.id_pago} <Printer className="w-3 h-3 inline ml-0.5 opacity-60" />
+                          <td className="font-mono font-bold text-[#D97706] dark:text-[#F59E0B] whitespace-nowrap text-xs">
+                            {numRecibo} <Printer className="w-3 h-3 inline ml-0.5 opacity-60" />
                           </td>
                           <td>
                             <div className="font-semibold text-[var(--text-main)] truncate max-w-[220px] leading-tight">
-                              {p.estudiante?.nombre_estudiante || p.estudiante?.nombre_completo || 'Estudiante'} {p.estudiante?.apellido_estudiante || ''}
+                              {nomEst || 'N/A'}
                             </div>
-                            <span className="text-[10px] text-zinc-500 font-mono block leading-tight mt-0.5 truncate max-w-[220px]">
-                              CI: {p.estudiante?.ci_estudiante || p.estudiante?.ci || '—'}
+                            <span className="text-xs text-zinc-500 font-mono block leading-tight mt-0.5 truncate max-w-[220px]">
+                              Cód. EIE: {codEie}
                             </span>
                           </td>
-                          <td className="text-[11px] font-mono text-[var(--text-main)] truncate max-w-[200px]">
-                            {p.tipoPago?.nombre_tipo_pago || 'Arancel'}
+                          <td className="text-xs font-mono text-[var(--text-main)] truncate max-w-[220px]">
+                            <div className="truncate">{p.concepto_pago || p.tipoPago?.nombre_tipo_pago || 'Arancel'}</div>
+                            <span className="text-xs text-zinc-500 block truncate">
+                              {p.metodo_pago || 'N/A'} · {p.observacion_pago || 'Sin observación'}
+                            </span>
                           </td>
-                          <td className="text-[11px] font-mono text-[var(--text-muted)] whitespace-nowrap">
-                            {p.caja?.nombre_caja || `Ventanilla ${p.id_caja || 1}`}
+                          <td className="text-xs font-mono text-[var(--text-muted)] whitespace-nowrap">
+                            {p.nombre_caja || p.caja?.nombre_caja || `Ventanilla ${p.id_caja || 1}`}
                           </td>
-                          <td className="text-[10.5px] font-mono text-[var(--text-dim)] whitespace-nowrap">
-                            {p.fecha_pago ? new Date(p.fecha_pago).toLocaleString('es-BO') : '—'}
+                          <td className="text-xs font-mono text-[var(--text-dim)] whitespace-nowrap">
+                            {p.fecha_pago ? new Date(p.fecha_pago).toLocaleString('es-BO') : 'N/A'}
                           </td>
                           <td className="text-center whitespace-nowrap">
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-700/50">
-                              PAGADO
+                            <span className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold border ${
+                              esBeca
+                                ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-700/50'
+                                : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-300 dark:border-emerald-700/50'
+                            }`}>
+                              {esBeca ? 'BECA EXENTA' : (p.estado_pago || 'PAGADO')}
                             </span>
                           </td>
-                          <td className="text-right font-mono text-xs font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                            {Number(p.monto_pago || 0).toFixed(2)} Bs.
+                          <td className={`text-right font-mono text-xs font-black whitespace-nowrap ${
+                            esBeca ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}>
+                            {formatearMontoPago(p)}
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
-                    {historialFiltrado.length === 0 && !loading && (
+                    {historialPaginado.length === 0 && !loading && (
                       <tr data-empty-row="true">
                         <td colSpan={7} className="p-8 text-center text-zinc-500 font-mono text-xs">
                           No se encontraron recaudaciones con los criterios de búsqueda.
@@ -1144,8 +1183,8 @@ export default function CajasPage() {
               </div>
 
               <div className="h-10 min-h-[40px] border-t border-[var(--border-fine)] pt-2 flex items-center justify-between text-xs font-mono shrink-0">
-                <span className="text-[11px] text-zinc-500">
-                  Total acumulado en vista: <strong className="text-emerald-600 dark:text-emerald-400">{historialFiltrado.reduce((acc, p) => acc + (Number(p.monto_pago) || 0), 0).toFixed(2)} Bs.</strong>
+                <span className="text-xs text-zinc-500">
+                  Total recaudado consolidado: <strong className="text-emerald-600 dark:text-emerald-400">Bs. {arqueoStats.totalBs.toFixed(2)}</strong> · Mostrando {metaHistorial.from}–{metaHistorial.to} de {metaHistorial.total}
                 </span>
 
                 <div className="flex items-center gap-1">
@@ -1195,27 +1234,27 @@ export default function CajasPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px]">
-                  <span className="text-[10px] uppercase font-mono text-zinc-500 block">Total en Caja (Efectivo/Digital)</span>
+                  <span className="text-xs uppercase font-mono text-zinc-500 block">Total en Caja (Efectivo/Digital)</span>
                   <p className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
                     {arqueoStats.totalBs.toFixed(2)} Bs.
                   </p>
-                  <span className="text-[10px] text-zinc-400 font-mono">Consolidado a las {arqueoStats.horaCorte}</span>
+                  <span className="text-xs text-zinc-400 font-mono">Consolidado a las {arqueoStats.horaCorte}</span>
                 </div>
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px]">
-                  <span className="text-[10px] uppercase font-mono text-zinc-500 block">Comprobantes Procesados</span>
+                  <span className="text-xs uppercase font-mono text-zinc-500 block">Comprobantes Procesados</span>
                   <p className="text-2xl font-black font-mono text-[#D97706] dark:text-[#F59E0B] mt-1">
                     {arqueoStats.totalTransacciones} Boletas
                   </p>
-                  <span className="text-[10px] text-zinc-400 font-mono">100% auditadas sin descuadre</span>
+                  <span className="text-xs text-zinc-400 font-mono">100% auditadas sin descuadre</span>
                 </div>
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px]">
-                  <span className="text-[10px] uppercase font-mono text-zinc-500 block">Responsable de Caja</span>
+                  <span className="text-xs uppercase font-mono text-zinc-500 block">Responsable de Caja</span>
                   <p className="text-sm font-bold text-[var(--text-main)] mt-1 truncate">
                     {usuario?.nombre || rolConfig.nombrePorDefecto}
                   </p>
-                  <span className="text-[10px] text-[#D97706] dark:text-[#F59E0B] font-mono">Rol // {rolConfig.titulo}</span>
+                  <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-mono">Rol // {rolConfig.titulo}</span>
                 </div>
               </div>
 
@@ -1230,7 +1269,7 @@ export default function CajasPage() {
                       <div key={concepto} className="flex items-center justify-between border-b border-dashed border-[var(--border-fine)] pb-1">
                         <div>
                           <strong className="text-[var(--text-main)] block">{concepto}</strong>
-                          <span className="text-[10px] text-zinc-500">{info.cantidad} recibo(s)</span>
+                          <span className="text-xs text-zinc-500">{info.cantidad} recibo(s)</span>
                         </div>
                         <span className="font-black text-emerald-600 dark:text-emerald-400">
                           {info.total.toFixed(2)} Bs.
@@ -1238,7 +1277,7 @@ export default function CajasPage() {
                       </div>
                     ))}
                     {Object.keys(arqueoStats.desglosePorConcepto).length === 0 && (
-                      <p className="text-[11px] text-zinc-500 py-3 text-center">Sin transacciones registradas.</p>
+                      <p className="text-xs text-zinc-500 py-3 text-center">Sin transacciones registradas.</p>
                     )}
                   </div>
                 </div>
@@ -1253,7 +1292,7 @@ export default function CajasPage() {
                       <div key={cajaNombre} className="flex items-center justify-between border-b border-dashed border-[var(--border-fine)] pb-1">
                         <div>
                           <strong className="text-[var(--text-main)] block">{cajaNombre}</strong>
-                          <span className="text-[10px] text-zinc-500">{info.cantidad} operación(es)</span>
+                          <span className="text-xs text-zinc-500">{info.cantidad} operación(es)</span>
                         </div>
                         <span className="font-black text-[#D97706] dark:text-[#F59E0B]">
                           {info.total.toFixed(2)} Bs.
@@ -1261,7 +1300,7 @@ export default function CajasPage() {
                       </div>
                     ))}
                     {Object.keys(arqueoStats.desglosePorCaja).length === 0 && (
-                      <p className="text-[11px] text-zinc-500 py-3 text-center">Sin movimientos por ventanilla.</p>
+                      <p className="text-xs text-zinc-500 py-3 text-center">Sin movimientos por ventanilla.</p>
                     )}
                   </div>
                 </div>
@@ -1281,21 +1320,21 @@ export default function CajasPage() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     <div>
-                      <span className="text-zinc-500 uppercase block text-[9.5px]">Fecha de Emisión:</span>
+                      <span className="text-zinc-500 uppercase block text-xs">Fecha de Emisión:</span>
                       <strong className="text-[var(--text-main)]">{arqueoConfirmado.fechaCorte}</strong>
                     </div>
                     <div>
-                      <span className="text-zinc-500 uppercase block text-[9.5px]">Hora de Cierre:</span>
+                      <span className="text-zinc-500 uppercase block text-xs">Hora de Cierre:</span>
                       <strong className="text-[var(--text-main)]">{arqueoConfirmado.horaCorte}</strong>
                     </div>
                     <div>
-                      <span className="text-zinc-500 uppercase block text-[9.5px]">Cajero Responsable:</span>
+                      <span className="text-zinc-500 uppercase block text-xs">Cajero Responsable:</span>
                       <strong className="text-[var(--text-main)] truncate block">{arqueoConfirmado.cajero}</strong>
                     </div>
                     <div>
-                      <span className="text-zinc-500 uppercase block text-[9.5px]">Total Balance:</span>
+                      <span className="text-zinc-500 uppercase block text-xs">Total Balance:</span>
                       <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{arqueoConfirmado.totalBs.toFixed(2)} Bs.</strong>
                     </div>
                   </div>
@@ -1320,7 +1359,7 @@ export default function CajasPage() {
 
             <form onSubmit={handleProcesarPago} className="space-y-3 text-xs">
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 text-[11px] uppercase">Postulante / Estudiante</label>
+                <label className="text-[var(--text-muted)] block mb-1 text-xs uppercase">Postulante / Estudiante</label>
                 <input
                   type="text"
                   disabled
@@ -1332,7 +1371,7 @@ export default function CajasPage() {
               </div>
 
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 text-[11px] uppercase">Concepto Arancelario</label>
+                <label className="text-[var(--text-muted)] block mb-1 text-xs uppercase">Concepto Arancelario</label>
                 <select
                   value={formPago.id_tipo_pago}
                   onChange={(e) => {
@@ -1357,7 +1396,7 @@ export default function CajasPage() {
               </div>
 
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 text-[11px] uppercase">Monto a Cobrar (Bs.)</label>
+                <label className="text-[var(--text-muted)] block mb-1 text-xs uppercase">Monto a Cobrar (Bs.)</label>
                 <input
                   type="number"
                   min="0"
@@ -1397,10 +1436,12 @@ export default function CajasPage() {
               Comprobante Oficial de Recaudación
             </h3>
             <div className="bg-[var(--bg-surface)] p-4 rounded-[2px] border border-[var(--border-fine)] text-left text-xs space-y-1.5 font-mono">
-              <p className="text-[var(--text-muted)]">N° Recibo: <strong className="text-[var(--text-main)] font-bold">#{comprobanteEmitido.id_pago}</strong></p>
-              <p className="text-[var(--text-muted)]">Concepto: <strong className="text-[var(--text-main)]">{comprobanteEmitido.tipoPago?.nombre_tipo_pago || 'Arancel'}</strong></p>
-              <p className="text-[var(--text-muted)]">Monto Cobrado: <strong className="text-emerald-600 dark:text-emerald-400 font-bold text-sm">{comprobanteEmitido.monto_pago} Bs.</strong></p>
-              <p className="text-[var(--text-muted)]">Fecha de Operación: <strong className="text-[var(--text-main)]">{new Date(comprobanteEmitido.fecha_pago).toLocaleString('es-BO')}</strong></p>
+              <p className="text-[var(--text-muted)]">N° Recibo: <strong className="text-[var(--text-main)] font-bold">{comprobanteEmitido.numero_recibo || `#${comprobanteEmitido.id_pago}`}</strong></p>
+              <p className="text-[var(--text-muted)]">Concepto: <strong className="text-[var(--text-main)]">{comprobanteEmitido.concepto_pago || comprobanteEmitido.tipoPago?.nombre_tipo_pago || 'Arancel'}</strong></p>
+              <p className="text-[var(--text-muted)]">Método de Pago: <strong className="text-[var(--text-main)]">{comprobanteEmitido.metodo_pago || 'N/A'}</strong></p>
+              <p className="text-[var(--text-muted)]">Monto Cobrado: <strong className="text-emerald-600 dark:text-emerald-400 font-bold text-sm">{formatearMontoPago(comprobanteEmitido)}</strong></p>
+              <p className="text-[var(--text-muted)]">Observación: <strong className="text-[var(--text-main)]">{comprobanteEmitido.observacion_pago || 'Sin observación'}</strong></p>
+              <p className="text-[var(--text-muted)]">Fecha de Operación: <strong className="text-[var(--text-main)]">{comprobanteEmitido.fecha_pago ? new Date(comprobanteEmitido.fecha_pago).toLocaleString('es-BO') : 'N/A'}</strong></p>
             </div>
             <div className="flex gap-2">
               <button
@@ -1454,22 +1495,22 @@ export default function CajasPage() {
         resumen={
           reporteModo === 'recibo' && reciboSeleccionado
             ? [
-                { label: 'N° Recibo', valor: `#${reciboSeleccionado.id_pago}` },
+                { label: 'N° Recibo', valor: reciboSeleccionado.numero_recibo || `#${reciboSeleccionado.id_pago}` },
                 {
                   label: 'Estudiante / Titular',
-                  valor: `${reciboSeleccionado.estudiante?.nombre_estudiante || reciboSeleccionado.estudiante?.nombre_completo || 'Estudiante'} ${reciboSeleccionado.estudiante?.apellido_estudiante || ''}`.trim(),
+                  valor: reciboSeleccionado.nombre_completo || `${reciboSeleccionado.estudiante?.nombre_estudiante || reciboSeleccionado.estudiante?.nombre_completo || 'Estudiante'} ${reciboSeleccionado.estudiante?.apellido_estudiante || ''}`.trim(),
                 },
-                { label: 'Concepto', valor: reciboSeleccionado.tipoPago?.nombre_tipo_pago || 'Arancel' },
-                { label: 'Total Pagado', valor: `Bs. ${Number(reciboSeleccionado.monto_pago || 0).toFixed(2)}`, highlight: 'emerald' },
+                { label: 'Concepto', valor: reciboSeleccionado.concepto_pago || reciboSeleccionado.tipoPago?.nombre_tipo_pago || 'Arancel' },
+                { label: 'Total Pagado', valor: formatearMontoPago(reciboSeleccionado), highlight: 'emerald' },
               ]
             : [
-                { label: 'Transacciones', valor: historialFiltrado.length },
+                { label: 'Transacciones', valor: arqueoStats.totalTransacciones },
                 {
                   label: 'Total Recaudado',
-                  valor: `Bs. ${historialFiltrado.reduce((acc, p) => acc + Number(p.monto_pago || 0), 0).toFixed(2)}`,
+                  valor: `Bs. ${arqueoStats.totalBs.toFixed(2)}`,
                   highlight: 'emerald',
                 },
-                { label: 'En Espera Cola', valor: metricas?.en_espera ?? colaEspera.length, highlight: 'amber' },
+                { label: 'Becas Exentas', valor: arqueoStats.totalBecasExentas, highlight: 'amber' },
               ]
         }
         columns={
@@ -1479,55 +1520,63 @@ export default function CajasPage() {
                 { key: 'valor', label: 'Detalle Oficial', align: 'right' },
               ]
             : [
-                { key: 'id_pago', label: 'Recibo #', align: 'center', render: (r) => `#${r.id_pago}`, csvValue: (r) => r.id_pago },
+                { key: 'id_pago', label: 'Recibo #', align: 'center', render: (r) => r.numero_recibo || `#${r.id_pago}`, csvValue: (r) => r.numero_recibo || r.id_pago },
                 {
                   key: 'fecha',
                   label: 'Fecha / Hora',
-                  render: (r) => (r.fecha_pago ? new Date(r.fecha_pago).toLocaleString('es-BO') : '—'),
-                  csvValue: (r) => r.fecha_pago || '',
+                  render: (r) => (r.fecha_pago ? new Date(r.fecha_pago).toLocaleString('es-BO') : 'N/A'),
+                  csvValue: (r) => r.fecha_pago || 'N/A',
                 },
                 {
                   key: 'estudiante',
-                  label: 'Estudiante / C.I.',
-                  render: (r) => `${r.estudiante?.nombre_estudiante || r.estudiante?.nombre_completo || 'N/A'} ${r.estudiante?.apellido_estudiante || ''} (${r.estudiante?.ci_estudiante || '—'})`,
-                  csvValue: (r) => `${r.estudiante?.nombre_estudiante || ''} ${r.estudiante?.apellido_estudiante || ''}`.trim(),
+                  label: 'Estudiante / Código EIE',
+                  render: (r) => `${r.nombre_completo || r.estudiante?.nombre_completo || `${r.estudiante?.nombre_estudiante || 'N/A'} ${r.estudiante?.apellido_estudiante || ''}`.trim()} (${r.codigo_eie || r.estudiante?.codigo_eie || 'N/A'})`,
+                  csvValue: (r) => `${r.nombre_completo || r.estudiante?.nombre_completo || 'N/A'} (${r.codigo_eie || r.estudiante?.codigo_eie || 'N/A'})`,
                 },
                 {
                   key: 'concepto',
                   label: 'Concepto Arancelario',
-                  render: (r) => r.tipoPago?.nombre_tipo_pago || 'Arancel',
-                  csvValue: (r) => r.tipoPago?.nombre_tipo_pago || 'Arancel',
+                  render: (r) => r.concepto_pago || r.tipoPago?.nombre_tipo_pago || 'Arancel',
+                  csvValue: (r) => r.concepto_pago || r.tipoPago?.nombre_tipo_pago || 'Arancel',
+                },
+                {
+                  key: 'metodo',
+                  label: 'Método / Estado',
+                  render: (r) => `${r.metodo_pago || 'N/A'} · ${esBecaExentaPago(r) ? 'EXENTO_BECA' : (r.estado_pago || 'PAGADO')}`,
+                  csvValue: (r) => `${r.metodo_pago || 'N/A'} - ${r.estado_pago || 'PAGADO'}`,
                 },
                 {
                   key: 'caja',
                   label: 'Ventanilla',
-                  render: (r) => r.caja?.nombre_caja || `Ventanilla ${r.id_caja || 1}`,
-                  csvValue: (r) => r.caja?.nombre_caja || `Ventanilla ${r.id_caja || 1}`,
+                  render: (r) => r.nombre_caja || r.caja?.nombre_caja || `Ventanilla ${r.id_caja || 1}`,
+                  csvValue: (r) => r.nombre_caja || r.caja?.nombre_caja || `Ventanilla ${r.id_caja || 1}`,
                 },
                 {
                   key: 'monto_pago',
                   label: 'Monto (Bs.)',
                   align: 'right',
-                  render: (r) => <strong>{Number(r.monto_pago || 0).toFixed(2)} Bs.</strong>,
-                  csvValue: (r) => Number(r.monto_pago || 0).toFixed(2),
+                  render: (r) => <strong>{formatearMontoPago(r)}</strong>,
+                  csvValue: (r) => formatearMontoPago(r),
                 },
               ]
         }
         rows={
           reporteModo === 'recibo' && reciboSeleccionado
             ? [
-                { detalle: 'Número de Comprobante Oficial', valor: `#${reciboSeleccionado.id_pago}` },
+                { detalle: 'Número de Comprobante Oficial', valor: reciboSeleccionado.numero_recibo || `#${reciboSeleccionado.id_pago}` },
                 {
                   detalle: 'Beneficiario / Estudiante',
-                  valor: `${reciboSeleccionado.estudiante?.nombre_estudiante || reciboSeleccionado.estudiante?.nombre_completo || 'Estudiante'} ${reciboSeleccionado.estudiante?.apellido_estudiante || ''}`.trim(),
+                  valor: reciboSeleccionado.nombre_completo || `${reciboSeleccionado.estudiante?.nombre_estudiante || reciboSeleccionado.estudiante?.nombre_completo || 'Estudiante'} ${reciboSeleccionado.estudiante?.apellido_estudiante || ''}`.trim(),
                 },
-                { detalle: 'Cédula de Identidad', valor: reciboSeleccionado.estudiante?.ci_estudiante || reciboSeleccionado.estudiante?.ci || '—' },
-                { detalle: 'Concepto de Pago', valor: reciboSeleccionado.tipoPago?.nombre_tipo_pago || 'Arancel Académico' },
-                { detalle: 'Ventanilla / Caja Operadora', valor: reciboSeleccionado.caja?.nombre_caja || `Ventanilla ${reciboSeleccionado.id_caja || 1}` },
-                { detalle: 'Fecha y Hora de Transacción', valor: reciboSeleccionado.fecha_pago ? new Date(reciboSeleccionado.fecha_pago).toLocaleString('es-BO') : '—' },
-                { detalle: 'IMPORTE TOTAL CANCELADO (BOLIVIANOS)', valor: `Bs. ${Number(reciboSeleccionado.monto_pago || 0).toFixed(2)}` },
+                { detalle: 'Código Institucional EIE', valor: reciboSeleccionado.codigo_eie || reciboSeleccionado.estudiante?.codigo_eie || 'N/A' },
+                { detalle: 'Concepto de Pago', valor: reciboSeleccionado.concepto_pago || reciboSeleccionado.tipoPago?.nombre_tipo_pago || 'Arancel Académico' },
+                { detalle: 'Método de Pago / Estado', valor: `${reciboSeleccionado.metodo_pago || 'N/A'} (${esBecaExentaPago(reciboSeleccionado) ? 'EXENTO_BECA' : (reciboSeleccionado.estado_pago || 'PAGADO')})` },
+                { detalle: 'Observación', valor: reciboSeleccionado.observacion_pago || 'Sin observación' },
+                { detalle: 'Ventanilla / Caja Operadora', valor: reciboSeleccionado.nombre_caja || reciboSeleccionado.caja?.nombre_caja || `Ventanilla ${reciboSeleccionado.id_caja || 1}` },
+                { detalle: 'Fecha y Hora de Transacción', valor: reciboSeleccionado.fecha_pago ? new Date(reciboSeleccionado.fecha_pago).toLocaleString('es-BO') : 'N/A' },
+                { detalle: 'IMPORTE TOTAL CANCELADO (BOLIVIANOS)', valor: formatearMontoPago(reciboSeleccionado) },
               ]
-            : historialFiltrado
+            : historialPaginado
         }
         firmas={
           reporteModo === 'recibo'

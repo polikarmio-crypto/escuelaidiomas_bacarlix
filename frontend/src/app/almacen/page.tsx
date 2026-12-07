@@ -19,7 +19,6 @@ import {
   Printer
 } from 'lucide-react';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
 import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
@@ -28,23 +27,22 @@ import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 export default function AlmacenPage() {
-  const { esAlmacenero, esAdmin, rolConfig } = useAuthRole();
-  const puedeOperarAlmacen = esAlmacenero || esAdmin;
+  const { esAlmacenero, esAdmin, esJefeAcademico, hidratado, autenticado, token, rolConfig } = useAuthRole();
+  const puedeOperarAlmacen = esAlmacenero || esAdmin || esJefeAcademico;
 
   const [tab, setTab] = useState<'stock' | 'alertas' | 'pedidos'>('stock');
 
-  const activeRowHeight: 44 | 56 = tab === 'stock' ? 56 : 44;
-  const { pageSize, containerRef } = useDynamicPagination({
-    rowHeight: activeRowHeight,
-    minItems: 4,
-    maxItems: 25,
-  });
+  const pageSize = 10;
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [inventario, setInventario] = useState<any[]>([]);
+  const [metaStock, setMetaStock] = useState({ total: 0, last_page: 1 });
   const [resumen, setResumen] = useState<any | null>(null);
   const [alertasRop, setAlertasRop] = useState<any[]>([]);
+  const [metaAlertas, setMetaAlertas] = useState({ total: 0, last_page: 1 });
   const [pedidos, setPedidos] = useState<any[]>([]);
+  const [metaPedidos, setMetaPedidos] = useState({ total: 0, last_page: 1 });
   const [alerta, setAlerta] = useState<{ tipo: 'ok' | 'error'; mensaje: string } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
 
@@ -115,6 +113,10 @@ export default function AlmacenPage() {
   };
 
   const cargarDatosAlmacen = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!hidratado || !autenticado || !token || !puedeOperarAlmacen) {
+      setLoading(false);
+      return;
+    }
     let signal = externalSignal;
     if (!signal) {
       if (activeAbortRef.current) activeAbortRef.current.abort();
@@ -123,13 +125,19 @@ export default function AlmacenPage() {
       signal = ctrl.signal;
     }
 
-    const urlStock = `${API_BASE}/almacen/stock`;
-    const urlRop = `${API_BASE}/almacen/alertas-rop`;
-    const urlPedidos = `${API_BASE}/almacen/pedidos`;
+    const paramsStock = new URLSearchParams({ page: String(pageStock) });
+    if (busqueda.trim()) paramsStock.set('q', busqueda.trim());
+    const urlStock = `${API_BASE}/almacen/stock?${paramsStock.toString()}`;
+    const urlRop = `${API_BASE}/almacen/alertas-rop?page=${pageAlertas}`;
+    const urlPedidos = `${API_BASE}/almacen/pedidos?page=${pagePedidos}`;
 
     const applyStock = (dataS: any) => {
-      const inv = dataS?.inventario || [];
+      const inv = Array.isArray(dataS?.data) ? dataS.data : (dataS?.inventario || []);
       setInventario(inv);
+      setMetaStock({
+        total: Number(dataS?.meta?.total ?? inv.length),
+        last_page: Math.max(1, Number(dataS?.meta?.last_page ?? 1)),
+      });
       setResumen(dataS?.resumen || null);
       if (inv.length > 0 && formMov.id_almacen_libro === 1) {
         setFormMov((f) => ({ ...f, id_almacen_libro: inv[0].id_almacen_libro }));
@@ -137,16 +145,31 @@ export default function AlmacenPage() {
       }
     };
 
+    const applyRop = (dataR: any) => {
+      const listaR = Array.isArray(dataR?.data) ? dataR.data : (dataR?.alertas || []);
+      setAlertasRop(listaR);
+      setMetaAlertas({
+        total: Number(dataR?.meta?.total ?? dataR?.total_alertas ?? listaR.length),
+        last_page: Math.max(1, Number(dataR?.meta?.last_page ?? 1)),
+      });
+    };
+
+    const applyPedidos = (dataP: any) => {
+      const listaPedidos = Array.isArray(dataP) ? dataP : (dataP?.data || []);
+      setPedidos(listaPedidos);
+      setMetaPedidos({
+        total: Number(dataP?.meta?.total ?? listaPedidos.length),
+        last_page: Math.max(1, Number(dataP?.meta?.last_page ?? 1)),
+      });
+    };
+
     const cachedStock = !bypassCache ? getCachedData<any>(urlStock) : null;
     if (cachedStock) {
       applyStock(cachedStock.data);
       const cachedRop = getCachedData<any>(urlRop);
       const cachedPed = getCachedData<any>(urlPedidos);
-      if (cachedRop) setAlertasRop(cachedRop.data?.alertas || []);
-      if (cachedPed) {
-        const lp = Array.isArray(cachedPed.data) ? cachedPed.data : (cachedPed.data?.data || []);
-        setPedidos(lp);
-      }
+      if (cachedRop) applyRop(cachedRop.data);
+      if (cachedPed) applyPedidos(cachedPed.data);
       setLoading(false);
     } else {
       setLoading(true);
@@ -155,18 +178,15 @@ export default function AlmacenPage() {
     try {
       const [dataS, dataR, dataP] = await Promise.all([
         swrFetchJson<any>(urlStock, { signal, bypassCache, onCacheHit: applyStock }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>(urlRop, { signal, bypassCache, onCacheHit: (d) => setAlertasRop(d?.alertas || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>(urlPedidos, { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>(urlRop, { signal, bypassCache, onCacheHit: applyRop }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>(urlPedidos, { signal, bypassCache, onCacheHit: applyPedidos }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
       ]);
 
       if (signal.aborted) return;
 
       if (dataS) applyStock(dataS);
-      if (dataR) setAlertasRop(dataR.alertas || []);
-      if (dataP) {
-        const listaPedidos = Array.isArray(dataP) ? dataP : (dataP.data || []);
-        setPedidos(listaPedidos);
-      }
+      if (dataR) applyRop(dataR);
+      if (dataP) applyPedidos(dataP);
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
     } finally {
@@ -177,11 +197,12 @@ export default function AlmacenPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeOperarAlmacen) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarDatosAlmacen(false, ctrl.signal);
     return () => ctrl.abort();
-  }, []);
+  }, [hidratado, autenticado, token, puedeOperarAlmacen, pageStock, pageAlertas, pagePedidos, busqueda]);
 
   const handleRegistrarMovimiento = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -280,36 +301,15 @@ export default function AlmacenPage() {
     setPageStock(1);
   }, [busqueda]);
 
-  const inventarioFiltrado = useMemo(() => {
-    return inventario.filter((item) => {
-      if (!busqueda.trim()) return true;
-      const q = busqueda.toLowerCase().trim();
-      return (
-        item.libro?.toLowerCase().includes(q) ||
-        item.idioma?.toLowerCase().includes(q) ||
-        item.nivel?.toLowerCase().includes(q)
-      );
-    });
-  }, [inventario, busqueda]);
+  const totalPagesStock = Math.max(1, metaStock.last_page);
+  const inventarioPaginado = inventario;
 
-  const totalPagesStock = Math.max(1, Math.ceil(inventarioFiltrado.length / pageSize));
-  const inventarioPaginado = useMemo(() => {
-    const start = (pageStock - 1) * pageSize;
-    return inventarioFiltrado.slice(start, start + pageSize);
-  }, [inventarioFiltrado, pageStock, pageSize]);
+  const pedidosValidos = useMemo(() => (Array.isArray(pedidos) ? pedidos : []), [pedidos]);
+  const totalPagesPedidos = Math.max(1, metaPedidos.last_page);
+  const pedidosPaginados = pedidosValidos;
 
-  const pedidosValidos = useMemo(() => Array.isArray(pedidos) ? pedidos : [], [pedidos]);
-  const totalPagesPedidos = Math.max(1, Math.ceil(pedidosValidos.length / pageSize));
-  const pedidosPaginados = useMemo(() => {
-    const start = (pagePedidos - 1) * pageSize;
-    return pedidosValidos.slice(start, start + pageSize);
-  }, [pedidosValidos, pagePedidos, pageSize]);
-
-  const totalPagesAlertas = Math.max(1, Math.ceil(alertasRop.length / pageSize));
-  const alertasPaginadas = useMemo(() => {
-    const start = (pageAlertas - 1) * pageSize;
-    return alertasRop.slice(start, start + pageSize);
-  }, [alertasRop, pageAlertas, pageSize]);
+  const totalPagesAlertas = Math.max(1, metaAlertas.last_page);
+  const alertasPaginadas = alertasRop;
 
   useEffect(() => {
     if (pageStock > totalPagesStock) setPageStock(totalPagesStock);
@@ -344,7 +344,7 @@ export default function AlmacenPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Package className="w-3.5 h-3.5" />
             <span>SACA / Almacén</span>
           </div>
@@ -354,39 +354,39 @@ export default function AlmacenPage() {
           <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-0.5 rounded border border-[var(--border-fine)] max-w-full overflow-x-auto">
             <button
               onClick={() => setTab('stock')}
-              className={`px-3 py-1 rounded text-[11px] font-mono font-bold transition-all duration-200 ${tab === 'stock'
+              className={`px-3 py-1 rounded text-xs font-mono font-bold transition-all duration-200 ${tab === 'stock'
                 ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
                 }`}
             >
-              Inventario ({inventario.length})
+              Inventario ({metaStock.total})
             </button>
             <button
               onClick={() => setTab('alertas')}
-              className={`px-3 py-1 rounded text-[11px] font-mono font-bold transition-all duration-200 flex items-center gap-1.5 ${tab === 'alertas'
+              className={`px-3 py-1 rounded text-xs font-mono font-bold transition-all duration-200 flex items-center gap-1.5 ${tab === 'alertas'
                 ? 'bg-[#D97706] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
                 }`}
             >
               <span>Alertas</span>
-              {alertasRop.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[9.5px] font-bold">
-                  {alertasRop.length}
+              {metaAlertas.total > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-xs font-bold">
+                  {metaAlertas.total}
                 </span>
               )}
             </button>
             <button
               onClick={() => setTab('pedidos')}
-              className={`px-3 py-1 rounded text-[11px] font-mono font-bold transition-all duration-200 ${tab === 'pedidos'
+              className={`px-3 py-1 rounded text-xs font-mono font-bold transition-all duration-200 ${tab === 'pedidos'
                 ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50'
                 }`}
             >
-              Órdenes ({pedidosValidos.length})
+              Órdenes ({metaPedidos.total})
             </button>
           </div>
 
-          <div className="hidden xl:flex items-center gap-2 text-[10.5px] font-mono text-[var(--text-muted)] border-l border-[var(--border-fine)] pl-2">
+          <div className="hidden xl:flex items-center gap-2 text-xs font-mono text-[var(--text-muted)] border-l border-[var(--border-fine)] pl-2">
             <span>Stock: <strong className="text-[var(--text-main)]">{resumen?.total_unidades || 0}</strong></span>
             <span>•</span>
             <span>Títulos: <strong className="text-[var(--text-main)]">{resumen?.total_titulos || 0}</strong></span>
@@ -480,13 +480,13 @@ export default function AlmacenPage() {
                           <div className="font-bold text-[var(--text-main)] truncate max-w-[280px] leading-tight">
                             {item.libro}
                           </div>
-                          <span className="text-[10px] text-[var(--text-muted)] font-mono block leading-tight mt-0.5">
+                          <span className="text-xs text-[var(--text-muted)] font-mono block leading-tight mt-0.5">
                             ID: #{item.id_almacen_libro}
                           </span>
                         </td>
                         <td>
                           <div className="font-semibold text-xs text-[var(--text-main)] truncate max-w-[200px] leading-tight">{item.idioma}</div>
-                          <p className="text-[10px] text-[var(--text-muted)] font-mono truncate max-w-[200px] leading-tight mt-0.5">{item.nivel} • {item.programa}</p>
+                          <p className="text-xs text-[var(--text-muted)] font-mono truncate max-w-[200px] leading-tight mt-0.5">{item.nivel} • {item.programa}</p>
                         </td>
                         <td className="text-center font-mono text-xs font-black text-[var(--text-main)] tabular-nums whitespace-nowrap">
                           {item.stock_actual} unids.
@@ -499,15 +499,15 @@ export default function AlmacenPage() {
                         </td>
                         <td className="text-center whitespace-nowrap">
                           {item.alerta_critica ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-red-950/30 text-red-500 border border-red-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-red-950/30 text-red-500 border border-red-500/30">
                               CRÍTICO
                             </span>
                           ) : item.requiere_reposicion ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-950/30 text-amber-500 border border-amber-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-amber-950/30 text-amber-500 border border-amber-500/30">
                               POR REPONER
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950/30 text-emerald-500 border border-emerald-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-emerald-950/30 text-emerald-500 border border-emerald-500/30">
                               ÓPTIMO
                             </span>
                           )}
@@ -519,7 +519,7 @@ export default function AlmacenPage() {
                               if (ordenActiva) {
                                 return (
                                   <span
-                                    className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold"
+                                    className="px-1.5 py-0.5 rounded-[2px] bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-mono text-xs font-bold"
                                     title={`Orden #${ordenActiva.id_pedido} (${ordenActiva.estado_pedido}) por ${ordenActiva.cantidad_pedido} unids.`}
                                   >
                                     Orden Activa (#{ordenActiva.id_pedido})
@@ -530,13 +530,13 @@ export default function AlmacenPage() {
                                 return (
                                   <button
                                     onClick={() => abrirModalReposicion(item.id_almacen_libro, item.sugerencia_pedido)}
-                                    className="btn btn-secondary text-[10px] font-mono font-bold py-1 px-2"
+                                    className="btn btn-secondary text-xs font-mono font-bold py-1 px-2"
                                   >
                                     + Reposición
                                   </button>
                                 );
                               }
-                              return <span className="text-[10.5px] font-mono text-[var(--text-muted)]">Normal</span>;
+                              return <span className="text-xs font-mono text-[var(--text-muted)]">Normal</span>;
                             })()}
                             <button
                               type="button"
@@ -551,7 +551,7 @@ export default function AlmacenPage() {
                       </tr>
                     ))
                   )}
-                  {inventarioFiltrado.length === 0 && !loading && (
+                  {inventarioPaginado.length === 0 && !loading && (
                     <tr data-empty-row="true">
                       <td colSpan={7} className="p-8 text-center text-[var(--text-muted)]">
                         No se encontraron libros en inventario.
@@ -565,7 +565,7 @@ export default function AlmacenPage() {
             <div className="tactical-pagination">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-[var(--military-gold-primary)] font-mono">TOTAL:</span>
-                <span className="font-mono text-xs">{inventarioFiltrado.length} TÍTULOS EN DEPÓSITO</span>
+                <span className="font-mono text-xs">{metaStock.total} TÍTULOS EN DEPÓSITO</span>
               </div>
 
               <div className="flex items-center gap-1">
@@ -626,7 +626,7 @@ export default function AlmacenPage() {
                             if (ordenActiva) {
                               return (
                                 <span
-                                  className="px-2 py-0.5 rounded-[2px] bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold"
+                                  className="px-2 py-0.5 rounded-[2px] bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-mono text-xs font-bold"
                                   title={`Debe recibirse o cerrarse la orden #${ordenActiva.id_pedido} antes de emitir otra`}
                                 >
                                   Orden Activa (#{ordenActiva.id_pedido})
@@ -658,7 +658,7 @@ export default function AlmacenPage() {
             </div>
 
             <div className="tactical-pagination">
-              <span className="font-mono text-xs">{alertasRop.length} ALERTAS ACTIVAS</span>
+              <span className="font-mono text-xs">{metaAlertas.total} ALERTAS ACTIVAS</span>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setPageAlertas((p) => Math.max(1, p - 1))}
@@ -707,7 +707,7 @@ export default function AlmacenPage() {
                         <td className="text-center font-mono font-bold text-[var(--text-main)] whitespace-nowrap">{p.cantidad_pedido} unids.</td>
                         <td className="font-mono text-xs text-[var(--text-muted)] whitespace-nowrap">{p.fecha_pedido}</td>
                         <td className="text-center whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${p.estado_pedido === 'Recibido'
+                          <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${p.estado_pedido === 'Recibido'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-amber-950/30 text-amber-500 border border-amber-500/30'
                             }`}>
@@ -739,7 +739,7 @@ export default function AlmacenPage() {
             </div>
 
             <div className="tactical-pagination">
-              <span className="font-mono text-xs">{pedidosValidos.length} ÓRDENES REGISTRADAS</span>
+              <span className="font-mono text-xs">{metaPedidos.total} ÓRDENES REGISTRADAS</span>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setPagePedidos((p) => Math.max(1, p - 1))}
@@ -776,7 +776,7 @@ export default function AlmacenPage() {
 
             <form onSubmit={handleRegistrarMovimiento} className="space-y-3 text-xs">
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Texto Guía</label>
+                <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Texto Guía</label>
                 <select
                   value={formMov.id_almacen_libro}
                   onChange={(e) => setFormMov({ ...formMov, id_almacen_libro: parseInt(e.target.value) || 1 })}
@@ -791,7 +791,7 @@ export default function AlmacenPage() {
               </div>
 
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Tipo de Operación</label>
+                <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Tipo de Operación</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -817,7 +817,7 @@ export default function AlmacenPage() {
               </div>
 
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Cantidad de Ejemplares</label>
+                <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Cantidad de Ejemplares</label>
                 <input
                   type="number"
                   min="1"
@@ -830,7 +830,7 @@ export default function AlmacenPage() {
               </div>
 
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Motivo / Justificación (4-250 car.)</label>
+                <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Motivo / Justificación (4-250 car.)</label>
                 <input
                   type="text"
                   minLength={4}
@@ -877,7 +877,7 @@ export default function AlmacenPage() {
 
             <form onSubmit={handleCrearPedido} className="space-y-3 text-xs">
               <div>
-                <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Texto a Solicitar</label>
+                <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Texto a Solicitar</label>
                 <select
                   value={formPed.id_almacen_libro}
                   onChange={(e) => {
@@ -904,13 +904,13 @@ export default function AlmacenPage() {
                 return (
                   <>
                     {ordenModal && (
-                      <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-mono">
+                      <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-mono">
                         Ya existe una <strong>Orden Activa (#{ordenModal.id_pedido} - {ordenModal.estado_pedido})</strong> para este producto. Debe recibirse o cerrarse antes de emitir otra.
                       </div>
                     )}
 
                     <div>
-                      <label className="text-[var(--text-muted)] block mb-1 font-mono text-[11px]">Cantidad Requerida</label>
+                      <label className="text-[var(--text-muted)] block mb-1 font-mono text-xs">Cantidad Requerida</label>
                       <input
                         type="number"
                         min={1}
@@ -922,7 +922,7 @@ export default function AlmacenPage() {
                         className="w-full bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2.5 py-1.5 text-xs text-[var(--text-main)] font-mono font-bold disabled:opacity-50"
                         required
                       />
-                      <p className="mt-1.5 text-[10.5px] font-mono text-[var(--text-muted)]">
+                      <p className="mt-1.5 text-xs font-mono text-[var(--text-muted)]">
                         Stock actual: <strong className="text-[var(--text-main)]">{datosModal.stockActual}</strong> | Déficit real estimado: <strong className="text-amber-500">{datosModal.deficitReal}</strong> | Sugerencia EOQ: <strong className="text-emerald-500">{datosModal.loteOptimoEOQ}</strong>
                       </p>
                     </div>

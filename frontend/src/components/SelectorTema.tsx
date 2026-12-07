@@ -95,7 +95,7 @@ export default function ThemeToggle({ className = '', showLabel = false }: Theme
         <Moon className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
       )}
       {showLabel && (
-        <span className="uppercase text-[10px] tracking-wider">
+        <span className="uppercase text-xs tracking-wider">
           {isDark ? 'CLARO' : 'OSCURO'}
         </span>
       )}

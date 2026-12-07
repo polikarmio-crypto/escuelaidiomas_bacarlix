@@ -345,32 +345,177 @@ class MetodosNumericosController extends Controller
         return response()->json($res);
     }
 
+    public function resumenOperativo()
+    {
+        // 1. Serie real de demanda desde tabla inscripcion en PostgreSQL
+        $mensual = DB::table('inscripcion')
+            ->whereNull('deleted_at')
+            ->selectRaw("TO_CHAR(DATE_TRUNC('month', fecha_inscripcion), 'YYYY-MM') as periodo, COUNT(*) as total")
+            ->groupByRaw("DATE_TRUNC('month', fecha_inscripcion)")
+            ->orderByRaw("DATE_TRUNC('month', fecha_inscripcion) ASC")
+            ->limit(12)
+            ->get();
+
+        if ($mensual->count() < 2) {
+            $semanal = DB::table('inscripcion')
+                ->whereNull('deleted_at')
+                ->selectRaw("TO_CHAR(DATE_TRUNC('week', fecha_inscripcion), 'YYYY-MM-DD') as periodo, COUNT(*) as total")
+                ->groupByRaw("DATE_TRUNC('week', fecha_inscripcion)")
+                ->orderByRaw("DATE_TRUNC('week', fecha_inscripcion) ASC")
+                ->limit(12)
+                ->get();
+            $serieRows = $semanal;
+        } else {
+            $serieRows = $mensual;
+        }
+
+        $serieDemanda = [];
+        foreach ($serieRows as $idx => $row) {
+            $serieDemanda[] = [
+                'id'       => $idx + 1,
+                'x'        => $idx + 1,
+                'y'        => (int) $row->total,
+                'etiqueta' => (string) $row->periodo,
+            ];
+        }
+
+        // 2. Capacidad real de aulas y paralelos activos desde PostgreSQL
+        $paralelosStats = DB::table('paralelo')
+            ->whereNull('paralelo.deleted_at')
+            ->whereIn('paralelo.estado_paralelo', ['Planificado', 'Abierto', 'En curso'])
+            ->selectRaw('
+                COUNT(*) as total_paralelos,
+                COALESCE(SUM(capacidad_maxima_paralelo), 0) as capacidad_total,
+                COALESCE(AVG(capacidad_maxima_paralelo), 30) as aforo_promedio,
+                COALESCE(AVG(capacidad_minima_apertura), 10) as umbral_minimo
+            ')
+            ->first();
+
+        $totalInscritos = (int) DB::table('inscripcion')
+            ->join('paralelo', 'inscripcion.id_paralelo', '=', 'paralelo.id_paralelo')
+            ->whereNull('inscripcion.deleted_at')
+            ->whereNull('paralelo.deleted_at')
+            ->whereIn('inscripcion.estado_inscripcion', ['Activa', 'En curso'])
+            ->whereIn('paralelo.estado_paralelo', ['Planificado', 'Abierto', 'En curso'])
+            ->count();
+
+        $totalParalelos = max(1, (int) ($paralelosStats->total_paralelos ?? 0));
+        $capacidadTotal = max(1, (int) ($paralelosStats->capacidad_total ?? 0));
+        $aforoPromedio = round((float) ($paralelosStats->aforo_promedio ?? 30), 1);
+        $umbralMinimo = round((float) ($paralelosStats->umbral_minimo ?? 10), 1);
+        $ocupacionPct = round(min(100.0, ($totalInscritos / $capacidadTotal) * 100), 1);
+        $ocupadasProm = round($totalInscritos / $totalParalelos, 1);
+        $libresProm = max(0.0, round($aforoPromedio - $ocupadasProm, 1));
+
+        // 3. Telemetría real de colas y ventanillas desde PostgreSQL (ficha_atencion + caja)
+        $ventanillasCount = max(1, (int) DB::table('caja')->count());
+        $fichasStats = DB::table('ficha_atencion')
+            ->selectRaw("
+                COUNT(*) as total_fichas,
+                COUNT(*) FILTER (WHERE estado_ficha = 'Atendida') as atendidas,
+                COUNT(*) FILTER (WHERE estado_ficha IN ('En espera', 'En atencion')) as en_cola,
+                AVG(EXTRACT(EPOCH FROM (hora_inicio_atencion_ficha - hora_llegada_ficha)) / 60.0)
+                    FILTER (WHERE hora_inicio_atencion_ficha IS NOT NULL AND hora_inicio_atencion_ficha >= hora_llegada_ficha) as avg_espera_min,
+                AVG(EXTRACT(EPOCH FROM (hora_fin_atencion_ficha - hora_inicio_atencion_ficha)) / 60.0)
+                    FILTER (WHERE hora_fin_atencion_ficha IS NOT NULL AND hora_inicio_atencion_ficha IS NOT NULL AND hora_fin_atencion_ficha > hora_inicio_atencion_ficha) as avg_servicio_min,
+                GREATEST(1, COUNT(DISTINCT DATE(hora_llegada_ficha))) as dias_operativos
+            ")
+            ->first();
+
+        $diasOp = max(1, (int) ($fichasStats->dias_operativos ?? 1));
+        $horasPorDia = 8.0;
+        $lambdaReal = round(((int) ($fichasStats->total_fichas ?? 0)) / ($diasOp * $horasPorDia), 2);
+        $avgServMin = (float) ($fichasStats->avg_servicio_min ?? 0);
+        $muReal = $avgServMin > 0 ? round(60.0 / $avgServMin, 2) : 0.0;
+
+        return response()->json([
+            'serie_demanda' => $serieDemanda,
+            'capacidad_aulas' => [
+                'total_paralelos'  => (int) ($paralelosStats->total_paralelos ?? 0),
+                'capacidad_total'  => (int) ($paralelosStats->capacidad_total ?? 0),
+                'total_inscritos'  => $totalInscritos,
+                'aforo_normativo'  => $aforoPromedio,
+                'umbral_minimo'    => $umbralMinimo,
+                'ocupacion_pct'    => $ocupacionPct,
+                'ocupadas_prom'    => $ocupadasProm,
+                'libres_prom'      => $libresProm,
+            ],
+            'ventanillas' => [
+                'num_ventanillas'       => $ventanillasCount,
+                'total_fichas'          => (int) ($fichasStats->total_fichas ?? 0),
+                'atendidas'             => (int) ($fichasStats->atendidas ?? 0),
+                'en_cola'               => (int) ($fichasStats->en_cola ?? 0),
+                'tasa_llegada_lambda'   => $lambdaReal,
+                'tasa_servicio_mu'      => $muReal,
+                'avg_espera_min'        => round((float) ($fichasStats->avg_espera_min ?? 0), 2),
+                'avg_servicio_min'      => round($avgServMin, 2),
+            ],
+        ]);
+    }
+
     public function validacionH3()
     {
+        // Obtener estudiante real de PostgreSQL con >= 3 evaluaciones registradas
+        $candidatoId = DB::table('evaluacion_libro')
+            ->join('inscripcion_libro', 'evaluacion_libro.id_inscripcion_libro', '=', 'inscripcion_libro.id_inscripcion_libro')
+            ->join('inscripcion', 'inscripcion_libro.id_inscripcion', '=', 'inscripcion.id_inscripcion')
+            ->join('estudiante', 'inscripcion.id_estudiante', '=', 'estudiante.id_estudiante')
+            ->whereNull('estudiante.deleted_at')
+            ->whereNotNull('evaluacion_libro.nota_final_libro')
+            ->groupBy('estudiante.id_estudiante')
+            ->havingRaw('COUNT(evaluacion_libro.id_evaluacion_libro) >= 3')
+            ->orderByRaw('AVG(evaluacion_libro.nota_final_libro) ASC')
+            ->value('estudiante.id_estudiante');
+
+        if (!$candidatoId) {
+            return response()->json([
+                'datosInsuficientes' => true,
+                'nivelRiesgo'        => 'DATOS_INSUFICIENTES',
+                'mensajeAlerta'      => 'No existen aún estudiantes con al menos 3 evaluaciones registradas en PostgreSQL.',
+            ]);
+        }
+
+        $filas = DB::table('evaluacion_libro')
+            ->join('inscripcion_libro', 'evaluacion_libro.id_inscripcion_libro', '=', 'inscripcion_libro.id_inscripcion_libro')
+            ->join('libro', 'inscripcion_libro.id_libro', '=', 'libro.id_libro')
+            ->join('inscripcion', 'inscripcion_libro.id_inscripcion', '=', 'inscripcion.id_inscripcion')
+            ->join('estudiante', 'inscripcion.id_estudiante', '=', 'estudiante.id_estudiante')
+            ->join('paralelo', 'inscripcion.id_paralelo', '=', 'paralelo.id_paralelo')
+            ->join('nivel', 'paralelo.id_nivel', '=', 'nivel.id_nivel')
+            ->join('programa', 'nivel.id_programa', '=', 'programa.id_programa')
+            ->join('idioma', 'programa.id_idioma', '=', 'idioma.id_idioma')
+            ->where('estudiante.id_estudiante', $candidatoId)
+            ->whereNotNull('evaluacion_libro.nota_final_libro')
+            ->orderBy('libro.numero_libro')
+            ->get([
+                'estudiante.id_estudiante',
+                'estudiante.nombre_estudiante',
+                'estudiante.apellido_estudiante',
+                'idioma.nombre_idioma',
+                'libro.numero_libro',
+                'evaluacion_libro.nota_final_libro',
+            ]);
+
+        $primero = $filas->first();
         $caso = [
-            'id_estudiante' => 0,
-            'nombre_estudiante' => 'Caso de Monitoreo Académico',
-            'programa' => 'Inglés',
-            'libro_examen_nivel_objetivo' => 12,
-            'calificaciones' => [
-                ['libro' => 1, 'nota' => 78],
-                ['libro' => 2, 'nota' => 74],
-                ['libro' => 3, 'nota' => 75],
-                ['libro' => 4, 'nota' => 68],
-                ['libro' => 5, 'nota' => 66],
-                ['libro' => 6, 'nota' => 61],
-            ],
+            'id_estudiante'     => (int) $primero->id_estudiante,
+            'nombre_estudiante' => trim("{$primero->nombre_estudiante} {$primero->apellido_estudiante}"),
+            'programa'          => $primero->nombre_idioma ?? 'Idioma',
+            'calificaciones'    => $filas->map(fn ($r) => [
+                'libro' => (int) $r->numero_libro,
+                'nota'  => (float) $r->nota_final_libro,
+            ])->values()->all(),
         ];
 
         $res = $this->calcularPrediccionH3($caso);
         AuditLogger::quarkus(
-            AuditLogger::LEVEL_WARNING,
-            'VALIDACION_H3_CASO_PRUEBA_EJECUTADO',
+            ($res['nivelRiesgo'] ?? 'BAJO') === 'ALTO' ? AuditLogger::LEVEL_WARNING : AuditLogger::LEVEL_INFO,
+            'VALIDACION_H3_EJECUTADA_BD_REAL',
             [
-                'estudiante' => 'Caso de Monitoreo Académico H3',
+                'id_estudiante'   => $caso['id_estudiante'],
                 'nota_proyectada' => $res['notaProyectada'] ?? 0,
-                'nivel_riesgo' => $res['nivelRiesgo'] ?? 'BAJO',
-                'r2' => $res['r2'] ?? 0,
+                'nivel_riesgo'    => $res['nivelRiesgo'] ?? 'BAJO',
+                'r2'              => $res['r2'] ?? 0,
             ]
         );
         return response()->json($res);
@@ -587,7 +732,7 @@ class MetodosNumericosController extends Controller
                 $q->whereNull('deleted_at');
             })
             ->with([
-                'estudiante:id_estudiante,codigo_eie,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
                 'librosAvance' => function ($q) {
                     $q->select(['id_inscripcion_libro', 'id_inscripcion', 'id_libro', 'estado_libro'])
@@ -635,7 +780,6 @@ class MetodosNumericosController extends Controller
                 'id' => (int) $est->id_estudiante,
                 'id_estudiante' => (int) $est->id_estudiante,
                 'codigo_eie' => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $est->id_estudiante),
-                'ci' => $est->ci_estudiante,
                 'nombre_completo' => trim("{$est->nombre_estudiante} {$est->apellido_estudiante}"),
                 'grado_categoria' => $est->militar?->grado_militar ?: ucfirst(strtolower($est->tipo_estudiante ?? 'Civil')),
                 'notas_por_libro' => $notasPorLibro,
@@ -779,7 +923,7 @@ class MetodosNumericosController extends Controller
                 }
             })
             ->with([
-                'estudiante:id_estudiante,codigo_eie,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
                 'paralelo:id_paralelo,id_nivel,codigo_paralelo',
                 'paralelo.nivel:id_nivel,id_programa,nombre_nivel',
@@ -820,7 +964,6 @@ class MetodosNumericosController extends Controller
                     'id'              => $estId,
                     'id_estudiante'   => $estId,
                     'codigo_eie'      => $est->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
-                    'ci'              => $est->ci_estudiante,
                     'nombre_completo' => trim("{$est->nombre_estudiante} {$est->apellido_estudiante}"),
                     'grado_categoria' => $est->militar?->grado_militar ?: ucfirst(strtolower($est->tipo_estudiante ?? 'Civil')),
                     'id_paralelo'     => (int) $ins->id_paralelo,

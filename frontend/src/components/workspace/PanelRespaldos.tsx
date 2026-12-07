@@ -35,7 +35,7 @@ interface BackupsResponse {
 }
 
 export default function DatabaseBackupsPanel() {
-  const { esAdmin, esJefeAcademico, rolActivo } = useAuthRole();
+  const { esAdmin, esJefeAcademico, hidratado, autenticado, token, rolActivo } = useAuthRole();
   const puedeGestionarBackups = esAdmin || esJefeAcademico;
 
   const [data, setData] = useState<BackupsResponse | null>(null);
@@ -65,12 +65,13 @@ export default function DatabaseBackupsPanel() {
   }, [rolActivo]);
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token) return;
     if (puedeGestionarBackups) {
       cargarBackups();
     } else {
       setLoading(false);
     }
-  }, [puedeGestionarBackups, cargarBackups]);
+  }, [hidratado, autenticado, token, puedeGestionarBackups, cargarBackups]);
 
   const handleGenerarManual = async () => {
     if (!puedeGestionarBackups || generando) return;
@@ -128,7 +129,7 @@ export default function DatabaseBackupsPanel() {
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
                 Respaldos y Recuperación de Base de Datos PostgreSQL
               </h2>
-              <p className="text-[11px] font-mono text-[var(--text-muted)]">
+              <p className="text-xs font-mono text-[var(--text-muted)]">
                 Dump SQL vía `pg_dump` · Políticas automáticas SACA - CEDMIL
               </p>
             </div>
@@ -168,7 +169,7 @@ export default function DatabaseBackupsPanel() {
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
           <div className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] p-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[var(--text-muted)] font-bold">
+            <div className="flex items-center gap-1.5 text-xs font-mono uppercase text-[var(--text-muted)] font-bold">
               <FolderOpen className="w-3 h-3 text-[var(--color-accent)]" />
               <span>Ruta Mapeada (Host)</span>
             </div>
@@ -178,7 +179,7 @@ export default function DatabaseBackupsPanel() {
           </div>
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] p-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[var(--text-muted)] font-bold">
+            <div className="flex items-center gap-1.5 text-xs font-mono uppercase text-[var(--text-muted)] font-bold">
               <Clock className="w-3 h-3 text-emerald-500" />
               <span>Programación Automática</span>
             </div>
@@ -188,7 +189,7 @@ export default function DatabaseBackupsPanel() {
           </div>
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] p-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[var(--text-muted)] font-bold">
+            <div className="flex items-center gap-1.5 text-xs font-mono uppercase text-[var(--text-muted)] font-bold">
               <HardDrive className="w-3 h-3 text-sky-500" />
               <span>Archivos / Retención</span>
             </div>
@@ -198,10 +199,10 @@ export default function DatabaseBackupsPanel() {
           </div>
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] p-2">
-            <div className="text-[10px] font-mono uppercase text-[var(--text-muted)] font-bold">
+            <div className="text-xs font-mono uppercase text-[var(--text-muted)] font-bold">
               Último Respaldo
             </div>
-            <div className="font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
+            <div className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
               {data?.ultimo_respaldo ? data.ultimo_respaldo.fecha : 'Sin respaldos aún'}
             </div>
           </div>
@@ -227,10 +228,10 @@ export default function DatabaseBackupsPanel() {
 
       <div className="flex-1 min-h-0 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] flex flex-col overflow-hidden shadow-xs">
         <div className="px-3 py-2 border-b border-[var(--border-fine)] bg-[var(--bg-surface)] flex items-center justify-between shrink-0">
-          <span className="text-[11px] font-mono font-bold uppercase text-[var(--text-main)]">
+          <span className="text-xs font-mono font-bold uppercase text-[var(--text-main)]">
             Historial de Archivos `.sql` en `./backups/`
           </span>
-          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+          <span className="text-xs font-mono text-[var(--text-muted)]">
             {data?.archivos?.length || 0} archivo(s) disponible(s)
           </span>
         </div>
@@ -272,7 +273,7 @@ export default function DatabaseBackupsPanel() {
                       <a
                         href={`/api/v1/backups/descargar/${encodeURIComponent(file.filename)}`}
                         download={file.filename}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] hover:opacity-85 font-mono text-[11px] font-bold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] hover:opacity-85 font-mono text-xs font-bold transition"
                       >
                         <Download className="w-3 h-3" />
                         <span>Descargar .sql</span>

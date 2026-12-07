@@ -288,11 +288,11 @@ export default function SedesBento() {
                 }`}
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between text-[11px] font-mono">
+                  <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-zinc-500 dark:text-zinc-400 uppercase font-semibold">
                       FILIAL
                     </span>
-                    <span className="text-[10px] text-[#D97706] dark:text-[#F59E0B] font-mono font-medium">
+                    <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-mono font-medium">
                       {sede.coordenadas.split(' ')[0]}
                     </span>
                   </div>
@@ -301,7 +301,7 @@ export default function SedesBento() {
                     <h4 className="text-lg font-bold text-[#111312] dark:text-white font-display group-hover:text-[#D97706] dark:group-hover:text-[#F59E0B] transition">
                       {sede.ciudad}
                     </h4>
-                    <p className="text-[11px] text-[#D97706]/90 dark:text-[#F59E0B]/90 font-mono mt-0.5">
+                    <p className="text-xs text-[#D97706]/90 dark:text-[#F59E0B]/90 font-mono mt-0.5">
                       {sede.recinto}
                     </p>
                     <p className="text-xs text-[#4B524E] dark:text-zinc-400 mt-1 line-clamp-2">
@@ -310,11 +310,11 @@ export default function SedesBento() {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-[11px] font-mono">
+                <div className="mt-4 pt-3 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between text-xs font-mono">
                   <span className="text-zinc-600 dark:text-zinc-400 font-mono">
                     Tel: <strong className="text-zinc-900 dark:text-zinc-200">{sede.telefono}</strong>
                   </span>
-                  <span className="text-zinc-500 text-[10px]">
+                  <span className="text-zinc-500 text-xs">
                     {sede.estado}
                   </span>
                 </div>

@@ -8,14 +8,15 @@ use App\Models\Docente;
 use App\Models\AsignacionDocenteParalelo;
 use App\Models\Paralelo;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class DocenteController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $docentes = Docente::query()
+        $query = Docente::query()
             ->select([
                 'id_docente',
                 'ci_docente',
@@ -30,32 +31,43 @@ class DocenteController extends Controller
                 'idiomas:idioma.id_idioma,idioma.nombre_idioma',
                 'asignacionActiva:id_asignacion,id_paralelo,id_docente,fecha_inicio_asignacion,fecha_fin_asignacion',
                 'asignacionActiva.paralelo:id_paralelo,codigo_paralelo',
-            ])
-            ->orderBy('apellido_docente')
-            ->orderBy('nombre_docente')
-            ->orderBy('id_docente')
-            ->get();
+            ]);
 
-        $data = $docentes->map(function ($d) {
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('nombre_docente', 'ilike', "%{$search}%")
+                    ->orWhere('apellido_docente', 'ilike', "%{$search}%")
+                    ->orWhere('ci_docente', 'ilike', "%{$search}%")
+                    ->orWhere('email_docente', 'ilike', "%{$search}%")
+                    ->orWhereHas('idiomas', fn ($i) => $i->where('nombre_idioma', 'ilike', "%{$search}%"));
+            });
+        }
+
+        $query->orderBy('apellido_docente')
+            ->orderBy('nombre_docente')
+            ->orderBy('id_docente');
+
+        $paginated = BatchPaginator::paginate($query, $request, function ($d) {
             $asignacion = $d->asignacionActiva;
             $diasEnAula = $asignacion ? $asignacion->dias_en_aula : 0;
             $requiereRelevo = $diasEnAula >= 14;
 
             return [
-                'id_docente' => $d->id_docente,
-                'ci_docente' => $d->ci_docente,
-                'nombre_completo' => "{$d->nombre_docente} {$d->apellido_docente}",
-                'telefono' => $d->telefono_docente,
-                'email' => $d->email_docente,
-                'estado' => $d->estado_docente,
-                'idiomas' => $d->idiomas->pluck('nombre_idioma'),
-                'paralelo_actual' => ($asignacion && $asignacion->paralelo) ? $asignacion->paralelo->codigo_paralelo : null,
-                'dias_en_aula' => $diasEnAula,
+                'id_docente'              => $d->id_docente,
+                'ci_docente'              => $d->ci_docente,
+                'nombre_completo'         => "{$d->nombre_docente} {$d->apellido_docente}",
+                'telefono'                => $d->telefono_docente,
+                'email'                   => $d->email_docente,
+                'estado'                  => $d->estado_docente,
+                'idiomas'                 => $d->idiomas->pluck('nombre_idioma'),
+                'paralelo_actual'         => ($asignacion && $asignacion->paralelo) ? $asignacion->paralelo->codigo_paralelo : null,
+                'dias_en_aula'            => $diasEnAula,
                 'alerta_rotacion_15_dias' => $requiereRelevo,
             ];
         });
 
-        return response()->json($data);
+        return response()->json($paginated);
     }
 
     public function alertarRotaciones()
