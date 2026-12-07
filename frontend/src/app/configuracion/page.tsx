@@ -136,7 +136,7 @@ export default function ConfiguracionPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Sliders className="w-3.5 h-3.5" />
             <span>SACA / Preferencias & Accesibilidad</span>
           </div>
@@ -147,7 +147,7 @@ export default function ConfiguracionPage() {
             <button
               type="button"
               onClick={() => setActiveSection('preferencias')}
-              className={`px-2.5 py-0.5 rounded-[2px] text-[11px] font-mono font-bold transition ${
+              className={`px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold transition ${
                 activeSection === 'preferencias'
                   ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -158,7 +158,7 @@ export default function ConfiguracionPage() {
             <button
               type="button"
               onClick={() => setActiveSection('respaldos')}
-              className={`px-2.5 py-0.5 rounded-[2px] text-[11px] font-mono font-bold transition flex items-center gap-1 ${
+              className={`px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold transition flex items-center gap-1 ${
                 activeSection === 'respaldos'
                   ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -172,7 +172,7 @@ export default function ConfiguracionPage() {
 
         <div className="flex items-center gap-2 shrink-0">
           {usuario?.email && (
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-fine)] text-[var(--text-muted)]">
+            <span className="text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-fine)] text-[var(--text-muted)]">
               {usuario.email}
             </span>
           )}
@@ -194,7 +194,7 @@ export default function ConfiguracionPage() {
                 <Sun className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 Tema Visual Institucional
               </h2>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">ESTILO DUAL</span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">ESTILO DUAL</span>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -214,7 +214,7 @@ export default function ConfiguracionPage() {
                   </div>
                   {theme === 'light' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
                 </div>
-                <p className="text-[10.5px] text-[var(--text-muted)] leading-tight">
+                <p className="text-xs text-[var(--text-muted)] leading-tight">
                   Papel técnico cálido (#F4F3EF), bordes finos y verde militar institucional.
                 </p>
               </button>
@@ -235,7 +235,7 @@ export default function ConfiguracionPage() {
                   </div>
                   {theme === 'dark' && <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />}
                 </div>
-                <p className="text-[10.5px] text-[var(--text-muted)] leading-tight">
+                <p className="text-xs text-[var(--text-muted)] leading-tight">
                   Consola táctica nocturna (#0A0C0B), acentos dorados y alto contraste.
                 </p>
               </button>
@@ -247,14 +247,14 @@ export default function ConfiguracionPage() {
                   <Type className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Escala Tipográfica del Monitor
                 </h3>
-                <span className="text-[10px] font-mono text-[var(--text-muted)]">ACCESIBILIDAD</span>
+                <span className="text-xs font-mono text-[var(--text-muted)]">ACCESIBILIDAD</span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'normal', label: 'Estándar', sample: '100% (14px)', tag: 'A' },
-                  { id: 'medium', label: 'Mediano', sample: '+15% (16px)', tag: 'A+' },
-                  { id: 'large', label: 'Ampliado', sample: '+30% (18px)', tag: 'A++' },
+                  { id: 'normal', label: 'Estándar', sample: '100% (16.5px)', tag: 'A' },
+                  { id: 'medium', label: 'Mediano', sample: '+12% (18.5px)', tag: 'A+' },
+                  { id: 'large', label: 'Ampliado', sample: '+24% (20.5px)', tag: 'A++' },
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -268,7 +268,7 @@ export default function ConfiguracionPage() {
                   >
                     <div>
                       <span className="text-xs font-bold text-[var(--text-main)] block">{item.label}</span>
-                      <span className="text-[10px] text-[var(--text-muted)] font-mono">{item.sample}</span>
+                      <span className="text-xs text-[var(--text-muted)] font-mono">{item.sample}</span>
                     </div>
                     <span className="font-mono text-xs font-black text-[var(--color-accent)]">{item.tag}</span>
                   </button>
@@ -277,7 +277,7 @@ export default function ConfiguracionPage() {
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[var(--border-fine)] text-[10.5px] font-mono text-[var(--text-muted)] flex items-center justify-between">
+          <div className="pt-2 border-t border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)] flex items-center justify-between">
             <span>SACA CEDMIL • Sistema Operativo</span>
             <span className="text-emerald-600 dark:text-emerald-400 font-bold">● SINCRONIZADO</span>
           </div>
@@ -290,7 +290,7 @@ export default function ConfiguracionPage() {
                 <KeyRound className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 Seguridad & Actualización de Contraseña
               </h2>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">CREDENCIALES</span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">CREDENCIALES</span>
             </div>
 
             {passMensaje && (
@@ -312,7 +312,7 @@ export default function ConfiguracionPage() {
 
             <form onSubmit={handleCambiarPassword} className="space-y-2.5 text-xs">
               <div>
-                <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                   Contraseña Actual o Clave Temporal:
                 </label>
                 <div className="relative">
@@ -330,7 +330,7 @@ export default function ConfiguracionPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Nueva Contraseña:
                   </label>
                   <div className="relative">
@@ -347,7 +347,7 @@ export default function ConfiguracionPage() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Confirmar Contraseña:
                   </label>
                   <div className="relative">
@@ -375,7 +375,7 @@ export default function ConfiguracionPage() {
             </form>
           </div>
 
-          <div className="pt-2 border-t border-[var(--border-fine)] text-[10.5px] font-mono text-[var(--text-muted)]">
+          <div className="pt-2 border-t border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)]">
             Cifrado de credenciales de usuario bajo régimen militar
           </div>
         </div>

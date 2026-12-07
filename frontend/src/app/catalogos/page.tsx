@@ -26,7 +26,7 @@ import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
 type TabCat = 'gestiones' | 'idiomas' | 'aulas' | 'horarios' | 'tipos_programa' | 'tipos_pago';
 
 export default function CatalogosPage() {
-  const { esAdmin, rolConfig } = useAuthRole();
+  const { esAdmin, hidratado, autenticado, token, rolConfig } = useAuthRole();
   const [tab, setTab] = useState<TabCat>('gestiones');
   const [loading, setLoading] = useState(false);
   const [alerta, setAlerta] = useState<{ tipo: 'ok' | 'error'; mensaje: string } | null>(null);
@@ -74,8 +74,9 @@ export default function CatalogosPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !esAdmin) return;
     cargarCatalogos();
-  }, []);
+  }, [hidratado, autenticado, token, esAdmin]);
 
   const mostrarMensaje = (tipo: 'ok' | 'error', mensaje: string) => {
     setAlerta({ tipo, mensaje });
@@ -326,7 +327,7 @@ export default function CatalogosPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <Database className="w-3.5 h-3.5" />
             <span>SACA / Catálogos</span>
           </div>
@@ -341,7 +342,7 @@ export default function CatalogosPage() {
                 <button
                   key={t.id}
                   onClick={() => setTab(t.id as TabCat)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-bold font-mono transition flex items-center gap-1 shrink-0 ${
+                  className={`px-2 py-0.5 rounded text-xs font-bold font-mono transition flex items-center gap-1 shrink-0 ${
                     active
                       ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 font-bold shadow-xs'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -349,7 +350,7 @@ export default function CatalogosPage() {
                 >
                   <Icon className="w-3 h-3" />
                   <span>{t.label}</span>
-                  <span className="text-[9.5px] px-1 rounded bg-[var(--bg-card)] border border-[var(--border-fine)]">
+                  <span className="text-xs px-1 rounded bg-[var(--bg-card)] border border-[var(--border-fine)]">
                     {t.count}
                   </span>
                 </button>
@@ -402,10 +403,10 @@ export default function CatalogosPage() {
                 <tbody>
                   {gestiones.map((g) => (
                     <tr key={g.id_gestion}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{g.id_gestion}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{g.id_gestion}</td>
                       <td className="font-bold text-[var(--text-main)] font-mono">{g.anio_gestion}</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           g.estado_gestion === 'Activa'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -440,10 +441,10 @@ export default function CatalogosPage() {
                 <tbody>
                   {idiomas.map((i) => (
                     <tr key={i.id_idioma}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{i.id_idioma}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{i.id_idioma}</td>
                       <td className="font-bold text-[var(--text-main)]">{i.nombre_idioma}</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           i.estado_idioma === 'Activo'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -487,11 +488,11 @@ export default function CatalogosPage() {
                 <tbody>
                   {aulas.map((a) => (
                     <tr key={a.id_aula}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{a.id_aula}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{a.id_aula}</td>
                       <td className="font-bold text-[var(--text-main)]">{a.nombre_aula}</td>
                       <td className="text-center font-mono font-bold text-sky-500">{a.capacidad_aula} plazas</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           a.estado_aula === 'Activo'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -532,12 +533,12 @@ export default function CatalogosPage() {
                 <tbody>
                   {horarios.map((h) => (
                     <tr key={h.id_horario}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{h.id_horario}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{h.id_horario}</td>
                       <td className="font-mono font-bold text-[var(--text-main)] text-xs">
                         {h.hora_inicio_horario} — {h.hora_fin_horario}
                       </td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           h.estado_horario === 'Activo'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -572,10 +573,10 @@ export default function CatalogosPage() {
                 <tbody>
                   {tiposPrograma.map((tp) => (
                     <tr key={tp.id_tipo_programa}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{tp.id_tipo_programa}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{tp.id_tipo_programa}</td>
                       <td className="font-bold text-[var(--text-main)]">{tp.nombre_tipo_programa}</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           tp.estado_tipo_programa === 'Activo'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -616,10 +617,10 @@ export default function CatalogosPage() {
                 <tbody>
                   {tiposPago.map((tp) => (
                     <tr key={tp.id_tipo_pago}>
-                      <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">#{tp.id_tipo_pago}</td>
+                      <td className="font-mono text-xs text-[var(--color-accent)] font-bold">#{tp.id_tipo_pago}</td>
                       <td className="font-bold text-[var(--text-main)]">{tp.nombre_tipo_pago}</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
                           tp.estado_tipo_pago === 'Activo'
                             ? 'bg-emerald-950/30 text-emerald-500 border border-emerald-500/30'
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
@@ -671,7 +672,7 @@ export default function CatalogosPage() {
             {tab === 'gestiones' && (
               <form onSubmit={handleCrearGestion} className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Año de Gestión ({new Date().getFullYear()} - {new Date().getFullYear() + 1})
                   </label>
                   <input
@@ -685,7 +686,7 @@ export default function CatalogosPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Estado</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Estado</label>
                   <select
                     value={formGestion.estado}
                     onChange={(e) => setFormGestion({ ...formGestion, estado: e.target.value })}
@@ -704,7 +705,7 @@ export default function CatalogosPage() {
             {tab === 'idiomas' && (
               <form onSubmit={handleCrearIdioma} className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Nombre del Idioma (4 a 40 letras)
                   </label>
                   <input
@@ -719,7 +720,7 @@ export default function CatalogosPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Código Institucional (2 a 10 car., opcional)
                   </label>
                   <input
@@ -741,7 +742,7 @@ export default function CatalogosPage() {
             {tab === 'aulas' && (
               <form onSubmit={handleCrearAula} className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Nombre / Código de Aula (3-80 car.)</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Nombre / Código de Aula (3-80 car.)</label>
                   <input
                     type="text"
                     minLength={3}
@@ -754,7 +755,7 @@ export default function CatalogosPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Capacidad Máxima (Plazas)</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Capacidad Máxima (Plazas)</label>
                   <input
                     type="number"
                     min="5"
@@ -775,7 +776,7 @@ export default function CatalogosPage() {
               <form onSubmit={handleCrearHorario} className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Hora Inicio</label>
+                    <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Hora Inicio</label>
                     <input
                       type="time"
                       value={formHorario.inicio}
@@ -785,7 +786,7 @@ export default function CatalogosPage() {
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Hora Fin</label>
+                    <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Hora Fin</label>
                     <input
                       type="time"
                       value={formHorario.fin}
@@ -804,7 +805,7 @@ export default function CatalogosPage() {
             {tab === 'tipos_programa' && (
               <form onSubmit={handleCrearTipoPrograma} className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Nombre Tipo Programa (4-80 letras)</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Nombre Tipo Programa (4-80 letras)</label>
                   <input
                     type="text"
                     minLength={4}
@@ -825,7 +826,7 @@ export default function CatalogosPage() {
             {tab === 'tipos_pago' && (
               <form onSubmit={handleCrearTipoPago} className="space-y-3">
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Concepto Arancelario (4-80 car.)</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Concepto Arancelario (4-80 car.)</label>
                   <input
                     type="text"
                     minLength={4}
@@ -875,7 +876,7 @@ export default function CatalogosPage() {
                 if (key.startsWith('id_') || key.startsWith('created_') || key.startsWith('updated_')) return null;
                 return (
                   <div key={key}>
-                    <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1 uppercase">
+                    <label className="text-xs font-mono text-[var(--text-muted)] block mb-1 uppercase">
                       {key.replace(/_/g, ' ')}
                     </label>
                     <input

@@ -178,7 +178,7 @@ export default function WorkspaceSplitLayout({
             <div className="hidden xl:flex items-center gap-3 pl-3 border-l border-[#D4D4D0] dark:border-[#242B27] text-xs font-mono">
               {metrics.map((m, idx) => (
                 <div key={idx} className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="text-[10px] text-zinc-500 uppercase">{m.label}:</span>
+                  <span className="text-xs text-zinc-500 uppercase">{m.label}:</span>
                   <span
                     className="font-bold tabular-nums"
                     style={{ color: m.color || 'inherit' }}
@@ -278,7 +278,7 @@ export default function WorkspaceSplitLayout({
           {pagination && (
             <div className="tactical-pagination min-h-[44px] lg:h-11 lg:max-h-[44px] bg-white dark:bg-[#121614] border-t border-[#D4D4D0] dark:border-[#242B27] px-2.5 sm:px-4 py-1.5 lg:py-0 flex flex-wrap items-center justify-between gap-2 text-xs font-mono shrink-0">
 
-              <div className="text-zinc-600 dark:text-zinc-400 text-[11px] tabular-nums">
+              <div className="text-zinc-600 dark:text-zinc-400 text-xs tabular-nums">
                 <span className="hidden sm:inline">Mostrando </span>
                 <strong className="text-[#111312] dark:text-white">
                   {pagination.totalItems === 0 ? 0 : `${startItem}–${endItem}`}
@@ -291,7 +291,7 @@ export default function WorkspaceSplitLayout({
                   <button
                     type="button"
                     onClick={() => setMobileInspectorOpen(true)}
-                    className="lg:hidden px-2 py-1 bg-[#EAE8E1] dark:bg-[#181E1B] border border-[#D4D4D0] dark:border-[#242B27] text-[10px] font-bold text-[#D97706] dark:text-[#F59E0B] uppercase"
+                    className="lg:hidden px-2 py-1 bg-[#EAE8E1] dark:bg-[#181E1B] border border-[#D4D4D0] dark:border-[#242B27] text-xs font-bold text-[#D97706] dark:text-[#F59E0B] uppercase"
                   >
                     Ver Ficha
                   </button>
@@ -315,7 +315,7 @@ export default function WorkspaceSplitLayout({
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
 
-                  <span className="px-2 sm:px-2.5 py-0.5 bg-[#EAE8E1] dark:bg-[#181E1B] border border-[#D4D4D0] dark:border-[#242B27] text-[11px] font-bold text-[#D97706] dark:text-[#F59E0B] tabular-nums whitespace-nowrap">
+                  <span className="px-2 sm:px-2.5 py-0.5 bg-[#EAE8E1] dark:bg-[#181E1B] border border-[#D4D4D0] dark:border-[#242B27] text-xs font-bold text-[#D97706] dark:text-[#F59E0B] tabular-nums whitespace-nowrap">
                     {pagination.currentPage} / {Math.max(pagination.totalPages, 1)}
                   </span>
 
@@ -362,11 +362,11 @@ export default function WorkspaceSplitLayout({
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-1.5 h-1.5 bg-[#D97706] dark:bg-[#F59E0B]" />
                 <div className="min-w-0">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#111312] dark:text-white block truncate">
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#111312] dark:text-white block truncate">
                     {isEditing ? 'MODO EDICIÓN // FORMULARIO' : inspectorTitle}
                   </span>
                   {inspectorSubtitle && (
-                    <span className="text-[10px] font-mono text-zinc-500 block truncate">
+                    <span className="text-xs font-mono text-zinc-500 block truncate">
                       {inspectorSubtitle}
                     </span>
                   )}
@@ -401,7 +401,7 @@ export default function WorkspaceSplitLayout({
                     <p className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase">
                       Consola de Inspección
                     </p>
-                    <p className="text-[11px] font-mono leading-relaxed text-zinc-500">
+                    <p className="text-xs font-mono leading-relaxed text-zinc-500">
                       {emptyInspectorMessage}
                     </p>
                   </div>

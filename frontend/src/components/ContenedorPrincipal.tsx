@@ -46,7 +46,7 @@ import {
   PanelLeftOpen,
   UserCog
 } from 'lucide-react';
-import { useAuthRole, RolUsuario, ROLES_CONFIG } from '@/context/SesionContext';
+import { useAuthRole, RolUsuario, ROLES_CONFIG, isEndpointAuthorizedForRole, normalizarRolFrontend } from '@/context/SesionContext';
 import { logger } from '@/utils/logger';
 import { prefetchApi } from '@/utils/swrCache';
 
@@ -70,6 +70,7 @@ const EMAIL_PREFIX_TO_ROLE: Record<string, RolUsuario> = {
   'admin': 'ADMIN',
   'jef':   'JEFE_ACADEMICO',
   'doc':   'DOCENTE',
+  'sec':   'SECRETARIA',
   'caj':   'CAJERO',
   'alm':   'ALMACENERO',
   'est':   'ESTUDIANTE',
@@ -172,11 +173,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const { usuario, autenticado, rolActivo, rolConfig, esAdmin, canAccessRoute, cambiarRol, iniciarSesion, cerrarSesion } = useAuthRole();
+  const { usuario, autenticado, hidratado, token, rolActivo, rolConfig, esAdmin, canAccessRoute, cambiarRol, iniciarSesion, cerrarSesion } = useAuthRole();
   const { data: session, status } = useSession();
-  const [demoAuth, setDemoAuth] = useState(false);
-  const isAuthenticated = status === 'authenticated' || autenticado || demoAuth;
-  const isAuthenticating = status === 'loading';
+  const isAuthenticated = hidratado && autenticado && Boolean(token);
+  const isAuthenticating = !hidratado || status === 'loading';
   const [authStep, setAuthStep] = useState<string>('');
   const [authTab, setAuthTab] = useState<'login' | 'registro'>('login');
   const [loginEmail, setLoginEmail] = useState<string>('');
@@ -409,21 +409,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [transPhase]);
 
   const PREFETCH_ROUTES: Record<string, string[]> = {
-    '/paralelos': ['/api/v1/paralelos', '/api/v1/docentes', '/api/v1/catalogos'],
-    '/docentes': ['/api/v1/docentes', '/api/v1/docentes/alertas/rotacion', '/api/v1/paralelos'],
-    '/inscripciones': ['/api/v1/inscripciones?per_page=100', '/api/v1/paralelos'],
-    '/calificaciones': ['/api/v1/paralelos'],
-    '/asistencia': ['/api/v1/paralelos'],
-    '/almacen': ['/api/v1/almacen/stock', '/api/v1/almacen/alertas-rop', '/api/v1/almacen/pedidos'],
-    '/cajas': ['/api/v1/cajas', '/api/v1/cajas/metricas', '/api/v1/cajas/pagos?per_page=100'],
+    '/paralelos': ['/api/v1/paralelos?page=1'],
+    '/docentes': ['/api/v1/docentes?page=1', '/api/v1/docentes/alertas/rotacion'],
+    '/inscripciones': ['/api/v1/inscripciones?page=1'],
+    '/calificaciones': ['/api/v1/paralelos?page=1'],
+    '/asistencia': ['/api/v1/paralelos?page=1'],
+    '/almacen': ['/api/v1/almacen/stock?page=1', '/api/v1/almacen/alertas-rop?page=1', '/api/v1/almacen/pedidos?page=1'],
+    '/cajas': ['/api/v1/cajas', '/api/v1/cajas/metricas', '/api/v1/cajas/pagos?page=1'],
     '/logs': ['/api/v1/logs/folders'],
-    '/personal': ['/api/v1/personal?per_page=200'],
+    '/personal': ['/api/v1/personal?page=1'],
   };
 
   const handleNavHover = (href: string) => {
+    if (!hidratado || !autenticado || !token || !canAccessRoute(href)) return;
     const urls = PREFETCH_ROUTES[href];
     if (urls) {
-      urls.forEach((u) => prefetchApi(u));
+      urls
+        .filter((u) => isEndpointAuthorizedForRole(u, rolActivo))
+        .forEach((u) => prefetchApi(u));
     }
   };
 
@@ -436,9 +439,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     e.preventDefault();
     setMobileMenuOpen(false);
 
-    const urls = PREFETCH_ROUTES[item.href];
-    if (urls) {
-      urls.forEach((u) => prefetchApi(u));
+    if (hidratado && autenticado && token && canAccessRoute(item.href)) {
+      const urls = PREFETCH_ROUTES[item.href];
+      if (urls) {
+        urls
+          .filter((u) => isEndpointAuthorizedForRole(u, rolActivo))
+          .forEach((u) => prefetchApi(u));
+      }
     }
 
     if (fadeHideTimerRef.current) clearTimeout(fadeHideTimerRef.current);
@@ -516,7 +523,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }, 650);
   };
 
-  const handleDemoLogin = (e: React.FormEvent) => {
+  const handleDemoLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginEmailError(null);
 
@@ -534,25 +541,36 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const rolDetectado = detectarRolPorEmail(emailTrim);
-    const config = ROLES_CONFIG[rolDetectado];
-    if (typeof window !== 'undefined' && window.navigator && 'credentials' in window.navigator) {
-      try {
-        (window.navigator as any).credentials?.preventSilentAccess?.();
-      } catch (e) {}
-    }
-    setLoginPassword('');
-    triggerCurtain(`Acceso Concedido: ${config.titulo}`, Shield, () => {
-      iniciarSesion({
-        email: emailTrim,
-        nombre: config.nombrePorDefecto,
-        ci: config.ciPorDefecto,
-        rol: rolDetectado,
-        id_estudiante: null,
-        id_docente: null,
+    try {
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ email: emailTrim, password: loginPassword }),
       });
-      setDemoAuth(true);
-    });
+      const data = await res.json();
+      if (!res.ok || !data?.token || !data?.usuario) {
+        setLoginEmailError(data?.error || 'Credenciales inválidas.');
+        return;
+      }
+
+      const rolNorm = normalizarRolFrontend(data.usuario.rol_usuario);
+      const config = ROLES_CONFIG[rolNorm];
+      setLoginPassword('');
+      triggerCurtain(`Acceso Concedido: ${config.titulo}`, Shield, () => {
+        iniciarSesion({
+          id: data.usuario.id_usuario,
+          email: data.usuario.email_usuario || emailTrim,
+          nombre: data.usuario.nombre_usuario || config.nombrePorDefecto,
+          ci: data.usuario.ci || config.ciPorDefecto,
+          rol: rolNorm,
+          id_estudiante: data.usuario.id_estudiante ?? null,
+          id_docente: data.usuario.id_docente ?? null,
+          token: data.token,
+        });
+      });
+    } catch {
+      setLoginEmailError('No se pudo conectar con el servidor de autenticación.');
+    }
   };
 
   const handleRegistroSubmit = (e: React.FormEvent) => {
@@ -636,24 +654,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       const backendToken = sessionUser.backendToken as string | undefined;
 
-      if (backendUser) {
+      if (backendUser && backendToken) {
         iniciarSesion({
           id: backendUser.id_usuario,
           email: backendUser.email_usuario || email,
           nombre: backendUser.nombre_usuario || session.user.name || email.split('@')[0],
           ci: backendUser.ci || '',
-          rol: backendUser.rol_usuario || detectarRolPorEmail(email) || 'ESTUDIANTE',
+          rol: normalizarRolFrontend(backendUser.rol_usuario || detectarRolPorEmail(email)),
           id_estudiante: backendUser.id_estudiante ?? null,
           id_docente: backendUser.id_docente ?? null,
-          token: backendToken,
-        });
-      } else {
-        const rolDetectado = detectarRolPorEmail(email);
-        iniciarSesion({
-          email,
-          nombre: session.user.name || email.split('@')[0],
-          ci: '',
-          rol: rolDetectado || 'ESTUDIANTE',
           token: backendToken,
         });
       }
@@ -662,7 +671,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = () => {
     triggerCurtain('Cierre de Sesión Operativa', LogOut, () => {
-      setDemoAuth(false);
       setLoginEmail('');
       setLoginPassword('');
       setLoginEmailError(null);
@@ -699,14 +707,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (pathname !== '/' && pathname !== '/login' && !isAuthenticated && status !== 'loading') {
+    if (!hidratado || status === 'loading') return;
+    if (pathname !== '/' && pathname !== '/login' && !isAuthenticated) {
       router.replace('/login');
       return;
     }
     if (pathname !== '/' && pathname !== '/login' && isAuthenticated && !canAccessRoute(pathname)) {
       router.replace('/dashboard');
     }
-  }, [pathname, isAuthenticated, status, router, rolActivo]);
+  }, [pathname, hidratado, isAuthenticated, status, router, rolActivo]);
 
   if (pathname === '/' || pathname === '/login') {
     return (
@@ -779,10 +788,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   />
                 </div>
                 <div className="hidden sm:block">
-                  <span className="text-[11px] font-black font-display text-[#F4F4F0] uppercase tracking-wider block leading-none">
+                  <span className="text-xs font-black font-display text-[#F4F4F0] uppercase tracking-wider block leading-none">
                     EIE • SACA
                   </span>
-                  <span className="text-[8px] font-mono text-[#F59E0B] uppercase font-bold">
+                  <span className="text-xs font-mono text-[#F59E0B] uppercase font-bold">
                     CEDMIL
                   </span>
                 </div>
@@ -831,7 +840,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
 
-              <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 bg-black/30 border border-white/15 font-mono text-[10px]">
+              <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 bg-black/30 border border-white/15 font-mono text-xs">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 <span className="text-zinc-300 font-semibold">SESIÓN:</span>
                 <span className="text-emerald-400 font-bold">ONLINE</span>
@@ -839,7 +848,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
               <Link
                 href="/configuracion"
-                className="hidden md:flex items-center gap-1 px-2 py-1 bg-white/10 hover:bg-white/15 border border-white/20 text-[#F4F4F0] text-[11px] font-mono transition"
+                className="hidden md:flex items-center gap-1 px-2 py-1 bg-white/10 hover:bg-white/15 border border-white/20 text-[#F4F4F0] text-xs font-mono transition"
                 title="Configuración & Accesibilidad"
               >
                 <Sliders size={12} className="text-[#F59E0B]" />
@@ -856,10 +865,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {(usuario?.nombre || session?.user?.name || rolConfig.nombrePorDefecto).slice(0, 2).toUpperCase()}
                 </div>
                 <div className="hidden xl:block min-w-0 max-w-[150px]">
-                  <p className="text-[11px] font-black text-[#F4F4F0] truncate leading-none">
+                  <p className="text-xs font-black text-[#F4F4F0] truncate leading-none">
                     {usuario?.nombre || session?.user?.name || rolConfig.nombrePorDefecto}
                   </p>
-                  <span className="text-[9px] font-mono text-[#F59E0B] font-bold truncate block mt-0.5">
+                  <span className="text-xs font-mono text-[#F59E0B] font-bold truncate block mt-0.5">
                     ROL
                   </span>
                 </div>
@@ -867,11 +876,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex items-center gap-1 px-2 py-1.5 min-h-[34px] bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-100 hover:text-white text-[11px] font-mono transition rounded-[2px] shrink-0"
+                  className="flex items-center gap-1 px-2 py-1.5 min-h-[34px] bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-100 hover:text-white text-xs font-mono transition rounded-[2px] shrink-0"
                   title="Cerrar Sesión Operativa"
                 >
                   <LogOut size={13} className="text-red-300" />
-                  <span className="text-[10px] font-bold">Salir</span>
+                  <span className="text-xs font-bold">Salir</span>
                 </button>
               </div>
             </div>
@@ -893,7 +902,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
               <div className="h-10 px-2.5 border-b border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between shrink-0">
                 {!sidebarCollapsed && (
-                  <span className="text-[10px] font-mono font-bold tracking-widest text-[#D97706] dark:text-[#F59E0B] uppercase truncate">
+                  <span className="text-xs font-mono font-bold tracking-widest text-[#D97706] dark:text-[#F59E0B] uppercase truncate">
                     MENÚ OPERATIVO
                   </span>
                 )}
@@ -919,7 +928,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {navCategories.map((cat, catIdx) => (
                   <div key={catIdx} className="space-y-0.5">
                     {!sidebarCollapsed ? (
-                      <div className="px-2 py-1 text-[9px] font-mono font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-widest">
+                      <div className="px-2 py-1 text-xs font-mono font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-widest">
                         {cat.title}
                       </div>
                     ) : (
@@ -943,7 +952,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           title={sidebarCollapsed ? item.label : undefined}
                         >
                           <Icon size={16} className={`shrink-0 ${isActive ? 'text-white dark:text-amber-400' : 'text-zinc-800 dark:text-zinc-300'}`} />
-                          {!sidebarCollapsed && <span className="truncate flex-1 text-[11px] font-semibold">{item.label}</span>}
+                          {!sidebarCollapsed && <span className="truncate flex-1 text-xs font-semibold">{item.label}</span>}
                           {!sidebarCollapsed && isActive && <ChevronRight size={12} className="text-[#F59E0B] shrink-0" />}
                         </Link>
                       );
@@ -956,7 +965,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {!sidebarCollapsed ? (
                   <button
                     onClick={handleLogout}
-                    className="w-full py-1.5 px-2 bg-red-100 hover:bg-red-200 dark:bg-red-950/40 dark:hover:bg-red-900/60 border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-400 text-[10px] font-mono font-bold uppercase flex items-center justify-center gap-1.5 transition"
+                    className="w-full py-1.5 px-2 bg-red-100 hover:bg-red-200 dark:bg-red-950/40 dark:hover:bg-red-900/60 border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-400 text-xs font-mono font-bold uppercase flex items-center justify-center gap-1.5 transition"
                   >
                     <LogOut size={12} />
                     <span>TERMINAR SESIÓN</span>

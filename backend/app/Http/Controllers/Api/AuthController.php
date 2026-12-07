@@ -31,11 +31,17 @@ class AuthController extends Controller
         if (!$usuario) {
             $defaultRoles = [
                 'admin@ejercito.mil.bo' => ['nombre' => 'Cnl. DAEN. Roberto Méndez Silva', 'rol' => 'ADMIN'],
+                'admin.mendez@ejercito.mil.bo' => ['nombre' => 'Cnl. DAEN. Roberto Méndez Silva', 'rol' => 'ADMIN'],
                 'jefe.academico@ejercito.mil.bo' => ['nombre' => 'Tcnl. DEM. Hugo Banzer Rivera', 'rol' => 'JEFE_ACADEMICO'],
+                'jef.banzer@ejercito.mil.bo' => ['nombre' => 'Tcnl. DEM. Hugo Banzer Rivera', 'rol' => 'JEFE_ACADEMICO'],
                 'doc.rios@ejercito.mil.bo' => ['nombre' => 'Prof. Fernando Ríos Torrico', 'rol' => 'DOCENTE', 'id_docente' => 1],
+                'secretaria@ejercito.mil.bo' => ['nombre' => 'Sgto. 1ro. Patricia Morales Guzmán', 'rol' => 'SECRETARIA'],
+                'sec.morales@ejercito.mil.bo' => ['nombre' => 'Sgto. 1ro. Patricia Morales Guzmán', 'rol' => 'SECRETARIA'],
                 'cajero@ejercito.mil.bo' => ['nombre' => 'Sof. My. David Choquehuanca', 'rol' => 'CAJERO'],
+                'caj.choquehuanca@ejercito.mil.bo' => ['nombre' => 'Sof. My. David Choquehuanca', 'rol' => 'CAJERO'],
                 'almacen@ejercito.mil.bo' => ['nombre' => 'Sgto. 2do. Marcelo Justiniano', 'rol' => 'ALMACENERO'],
-                'est.mamani@ejercito.mil.bo' => ['nombre' => 'Cad. Carlos Fernando Mamani', 'rol' => 'ESTUDIANTE', 'id_estudiante' => 11],
+                'alm.justiniano@ejercito.mil.bo' => ['nombre' => 'Sgto. 2do. Marcelo Justiniano', 'rol' => 'ALMACENERO'],
+                'est.mamani@ejercito.mil.bo' => ['nombre' => 'Cad. Carlos Fernando Mamani', 'rol' => 'ESTUDIANTE', 'id_estudiante' => 1],
             ];
 
             if (isset($defaultRoles[$emailInput]) && strlen($validated['password']) >= 4) {
@@ -154,19 +160,7 @@ class AuthController extends Controller
             'rol' => $usuario->rol_usuario,
         ], $usuario->id_usuario);
 
-        $rolNormalizado = (function($rol) {
-            $map = [
-                'admin'          => 'ADMIN',
-                'jefeacademico'  => 'JEFE_ACADEMICO',
-                'docente'        => 'DOCENTE',
-                'cajero'         => 'CAJERO',
-                'almacenero'     => 'ALMACENERO',
-                'estudiante'     => 'ESTUDIANTE',
-                'secretaria'     => 'ADMIN',
-            ];
-            $key = strtolower(str_replace(['_', ' '], '', (string) $rol));
-            return $map[$key] ?? strtoupper((string) $rol);
-        })($usuario->rol_usuario);
+        $rolNormalizado = \App\Http\Middleware\RoleMiddleware::normalizarRol($usuario->rol_usuario);
 
         $token = 'eie_token_' . bin2hex(random_bytes(24));
         Cache::put("auth_token:{$token}", [
@@ -210,13 +204,14 @@ class AuthController extends Controller
         ]);
     }
 
-    public function usuarios()
+    public function usuarios(Request $request)
     {
-        $usuarios = Usuario::with('docente')
-            ->select('id_usuario', 'nombre_usuario', 'email_usuario', 'rol_usuario', 'id_docente', 'estado_usuario', 'ultimo_acceso_usuario')
-            ->get();
+        $query = Usuario::query()
+            ->with('docente:id_docente,nombre_docente,apellido_docente')
+            ->select(['id_usuario', 'nombre_usuario', 'email_usuario', 'rol_usuario', 'id_docente', 'estado_usuario', 'ultimo_acceso_usuario'])
+            ->orderBy('id_usuario');
 
-        return response()->json($usuarios);
+        return response()->json(\App\Services\BatchPaginator::paginate($query, $request));
     }
 
     public function activarCuentaEstudiante(Request $request)
@@ -550,17 +545,7 @@ class AuthController extends Controller
             'rol' => $usuario->rol_usuario,
         ], $usuario->id_usuario);
 
-        $map = [
-            'admin'          => 'ADMIN',
-            'jefeacademico'  => 'JEFE_ACADEMICO',
-            'docente'        => 'DOCENTE',
-            'cajero'         => 'CAJERO',
-            'almacenero'     => 'ALMACENERO',
-            'estudiante'     => 'ESTUDIANTE',
-            'secretaria'     => 'ADMIN',
-        ];
-        $key = strtolower(str_replace(['_', ' '], '', (string) $usuario->rol_usuario));
-        $rolNormalizado = $map[$key] ?? strtoupper((string) $usuario->rol_usuario);
+        $rolNormalizado = \App\Http\Middleware\RoleMiddleware::normalizarRol($usuario->rol_usuario);
 
         $token = 'eie_token_' . bin2hex(random_bytes(24));
         Cache::put("auth_token:{$token}", [

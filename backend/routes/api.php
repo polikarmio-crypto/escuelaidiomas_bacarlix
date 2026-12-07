@@ -96,7 +96,7 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('estructura')->group(function () {
-            Route::middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,ESTUDIANTE')->group(function () {
+            Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,ESTUDIANTE')->group(function () {
                 Route::get('/gestiones', [EstructuraAcademicaController::class, 'gestiones']);
                 Route::get('/gestiones/{id}/historico', [EstructuraAcademicaController::class, 'historicoGestion']);
                 Route::get('/programas', [EstructuraAcademicaController::class, 'index']);
@@ -119,17 +119,19 @@ Route::prefix('v1')->group(function () {
             });
         });
 
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,CAJERO,ESTUDIANTE')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,CAJERO,ESTUDIANTE')->group(function () {
             Route::get('/estudiantes', [EstudianteController::class, 'index']);
             Route::get('/estudiantes/{id}', [EstudianteController::class, 'show']);
         });
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA')->group(function () {
             Route::put('/estudiantes/{id}', [EstudianteController::class, 'update']);
             Route::patch('/estudiantes/{id}/baja-logica', [EstudianteController::class, 'bajaLogica']);
+        });
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO')->group(function () {
             Route::delete('/estudiantes/{id}', [EstudianteController::class, 'destroy']);
         });
 
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,ESTUDIANTE')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,ESTUDIANTE')->group(function () {
             Route::get('/docentes', [DocenteController::class, 'index']);
             Route::get('/docentes/{id}', [DocenteController::class, 'show']);
         });
@@ -144,7 +146,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/docentes/asignacion-automatica', [DocenteController::class, 'asignacionAutomatica']);
         });
 
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,ESTUDIANTE')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,ESTUDIANTE')->group(function () {
             Route::get('/paralelos', [ParaleloController::class, 'index']);
             Route::get('/paralelos/{id}', [ParaleloController::class, 'show']);
         });
@@ -157,17 +159,19 @@ Route::prefix('v1')->group(function () {
             Route::post('/paralelos/{id}/asignar-aula', [ParaleloController::class, 'asignarAula']);
         });
 
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO,CAJERO,ESTUDIANTE')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,CAJERO,ESTUDIANTE')->group(function () {
             Route::get('/inscripciones', [InscripcionController::class, 'index']);
             Route::post('/inscripciones', [InscripcionController::class, 'inscribir']);
             Route::get('/inscripciones/{id}', [InscripcionController::class, 'show']);
         });
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA')->group(function () {
             Route::patch('/inscripciones/{id}/baja-logica', [InscripcionController::class, 'bajaLogica']);
+        });
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO')->group(function () {
             Route::delete('/inscripciones/{id}', [InscripcionController::class, 'destroy']);
         });
 
-        Route::middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,ESTUDIANTE')->group(function () {
+        Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,ESTUDIANTE')->group(function () {
             Route::get('/calificaciones/paralelo/{id}', [CalificacionController::class, 'notasParalelo']);
             Route::get('/calificaciones/mejores-por-idioma', function (\Illuminate\Http\Request $request) {
                 $idIdioma = $request->filled('id_idioma') ? (int) $request->id_idioma : null;
@@ -179,14 +183,16 @@ Route::prefix('v1')->group(function () {
             Route::post('/calificaciones/examen-nivel', [CalificacionController::class, 'registrarExamenNivel']);
         });
 
-        Route::prefix('asistencia')->middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE')->group(function () {
+        Route::prefix('asistencia')->middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE')->group(function () {
             Route::get('/', [AsistenciaController::class, 'index']);
-            Route::post('/', [AsistenciaController::class, 'registrar']);
             Route::get('/reporte/{idParalelo}', [AsistenciaController::class, 'reporte']);
+        });
+        Route::prefix('asistencia')->middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE')->group(function () {
+            Route::post('/', [AsistenciaController::class, 'registrar']);
         });
 
         Route::prefix('cajas')->group(function () {
-            Route::middleware('role:ADMIN,JEFE_ACADEMICO,CAJERO,ESTUDIANTE')->group(function () {
+            Route::middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,CAJERO,ESTUDIANTE')->group(function () {
                 Route::get('/', [CajaPagoController::class, 'listarCajas']);
                 Route::get('/cola-espera', [CajaPagoController::class, 'colaEspera']);
                 Route::get('/metricas', [CajaPagoController::class, 'metricasCola']);
@@ -213,6 +219,7 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('metodos-numericos')->middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE')->group(function () {
+            Route::get('/resumen-operativo', [MetodosNumericosController::class, 'resumenOperativo']);
             Route::post('/minimos-cuadrados', [MetodosNumericosController::class, 'minimosCuadrados']);
             Route::post('/interpolacion-newton', [MetodosNumericosController::class, 'interpolacionNewton']);
             Route::post('/simplex', [MetodosNumericosController::class, 'optimizacionLineal']);
@@ -226,6 +233,7 @@ Route::prefix('v1')->group(function () {
         Route::prefix('logs')->group(function () {
             Route::post('/frontend', [LogViewerController::class, 'frontendLog']);
             Route::middleware('role:ADMIN,JEFE_ACADEMICO')->group(function () {
+                Route::get('/auditoria', [LogViewerController::class, 'auditoria']);
                 Route::get('/folders', [LogViewerController::class, 'folders']);
                 Route::get('/files', [LogViewerController::class, 'files']);
                 Route::get('/entries', [LogViewerController::class, 'entries']);
@@ -255,7 +263,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/{id}/reset-password', [PersonalAdministrativoController::class, 'resetPassword']);
         });
 
-        Route::prefix('reportes')->middleware('role:ADMIN,JEFE_ACADEMICO,DOCENTE,CAJERO,ALMACENERO')->group(function () {
+        Route::prefix('reportes')->middleware('role:ADMIN,JEFE_ACADEMICO,SECRETARIA,DOCENTE,CAJERO,ALMACENERO')->group(function () {
             Route::get('/calificaciones', [ReporteController::class, 'calificaciones']);
             Route::get('/estudiantes', [ReporteController::class, 'estudiantes']);
             Route::get('/docentes', [ReporteController::class, 'docentes']);

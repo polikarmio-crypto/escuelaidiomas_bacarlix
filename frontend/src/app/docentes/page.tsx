@@ -34,13 +34,16 @@ import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
 import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 
 export default function DocentesPage() {
-  const { esJefeAcademico, esAdmin, rolConfig } = useAuthRole();
-  const puedeAdministrar = esJefeAcademico || esAdmin;
+  const { esJefeAcademico, esAdmin, esSecretaria, hidratado, autenticado, token, rolConfig } = useAuthRole();
+  const puedeVerDocentes = esJefeAcademico || esAdmin || esSecretaria;
+  const puedeGestionarDocentes = esJefeAcademico || esAdmin;
 
-  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 44, minItems: 4, maxItems: 25 });
+  const pageSize = 10;
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [docentes, setDocentes] = useState<any[]>([]);
+  const [metaPagination, setMetaPagination] = useState({ total: 0, last_page: 1, from: 0, to: 0 });
   const [alertasRotacion, setAlertasRotacion] = useState<any[]>([]);
   const [idiomasCatalogo, setIdiomasCatalogo] = useState<any[]>([]);
   const [paralelos, setParalelos] = useState<any[]>([]);
@@ -135,6 +138,10 @@ export default function DocentesPage() {
   };
 
   const cargarDatos = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!hidratado || !autenticado || !token || !puedeVerDocentes) {
+      setLoading(false);
+      return;
+    }
     let signal = externalSignal;
     if (!signal) {
       if (activeAbortRef.current) activeAbortRef.current.abort();
@@ -143,16 +150,33 @@ export default function DocentesPage() {
       signal = ctrl.signal;
     }
 
+    const paramsDoc = new URLSearchParams({ page: String(page) });
+    if (busqueda.trim()) paramsDoc.set('q', busqueda.trim());
+
     const urls = {
-      docentes: '/api/v1/docentes',
+      docentes: `/api/v1/docentes?${paramsDoc.toString()}`,
       alertas: '/api/v1/docentes/alertas/rotacion',
       idiomas: '/api/v1/catalogos/idiomas',
-      paralelos: '/api/v1/paralelos',
+      paralelos: '/api/v1/paralelos?page=1',
     };
 
-    const cachedDoc = !bypassCache ? getCachedData<any[]>(urls.docentes) : null;
+    const applyDocentes = (resDoc: any) => {
+      const lista = Array.isArray(resDoc) ? resDoc : (resDoc?.data || []);
+      setDocentes(lista);
+      setMetaPagination({
+        total: Number(resDoc?.meta?.total ?? lista.length),
+        last_page: Math.max(1, Number(resDoc?.meta?.last_page ?? 1)),
+        from: Number(resDoc?.meta?.from ?? (lista.length > 0 ? 1 : 0)),
+        to: Number(resDoc?.meta?.to ?? lista.length),
+      });
+    };
+
+    const unwrapParalelos = (resPar: any) =>
+      Array.isArray(resPar) ? resPar : (resPar?.data || []);
+
+    const cachedDoc = !bypassCache ? getCachedData<any>(urls.docentes) : null;
     if (cachedDoc) {
-      setDocentes(cachedDoc.data || []);
+      applyDocentes(cachedDoc.data);
       setLoading(false);
     } else {
       setLoading(true);
@@ -160,17 +184,20 @@ export default function DocentesPage() {
 
     try {
       const [resDoc, resAlertas, resIdm, resPar] = await Promise.all([
-        swrFetchJson<any[]>(urls.docentes, { signal, bypassCache, onCacheHit: (d) => setDocentes(d || []) }),
-        swrFetchJson<any>(urls.alertas, { signal, bypassCache, onCacheHit: (d) => setAlertasRotacion(d?.alertas || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>(urls.docentes, { signal, bypassCache, onCacheHit: applyDocentes }),
+        puedeGestionarDocentes
+          ? swrFetchJson<any>(urls.alertas, { signal, bypassCache, onCacheHit: (d) => setAlertasRotacion(d?.alertas || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
         swrFetchJson<any[]>(urls.idiomas, { signal, bypassCache, onCacheHit: (d) => setIdiomasCatalogo(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any[]>(urls.paralelos, { signal, bypassCache, onCacheHit: (d) => setParalelos(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>(urls.paralelos, { signal, bypassCache, onCacheHit: (d) => setParalelos(unwrapParalelos(d)) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
       ]);
 
       if (signal.aborted) return;
-      setDocentes(resDoc || []);
+      if (resDoc) applyDocentes(resDoc);
       if (resAlertas) setAlertasRotacion(resAlertas.alertas || []);
+      else if (!puedeGestionarDocentes) setAlertasRotacion([]);
       if (resIdm) setIdiomasCatalogo(resIdm || []);
-      if (resPar) setParalelos(resPar || []);
+      if (resPar) setParalelos(unwrapParalelos(resPar));
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
       console.error(e);
@@ -182,11 +209,12 @@ export default function DocentesPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerDocentes) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarDatos(false, ctrl.signal);
     return () => ctrl.abort();
-  }, []);
+  }, [hidratado, autenticado, token, puedeVerDocentes, puedeGestionarDocentes, page, busqueda]);
 
   const abrirModalNuevo = () => {
     setModoEdicion(false);
@@ -354,21 +382,8 @@ export default function DocentesPage() {
     }
   };
 
-  const docentesFiltrados = useMemo(() => {
-    if (!busqueda.trim()) return docentes;
-    const q = busqueda.toLowerCase().trim();
-    return docentes.filter((d) =>
-      d.nombre_completo?.toLowerCase().includes(q) ||
-      d.ci_docente?.toLowerCase().includes(q) ||
-      d.email?.toLowerCase().includes(q)
-    );
-  }, [docentes, busqueda]);
-
-  const totalPages = Math.max(1, Math.ceil(docentesFiltrados.length / pageSize));
-  const docentesPaginados = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return docentesFiltrados.slice(start, start + pageSize);
-  }, [docentesFiltrados, page, pageSize]);
+  const totalPages = Math.max(1, metaPagination.last_page);
+  const docentesPaginados = docentes;
 
   const idiomaParaleloRelevo = useMemo(() => {
     if (!paraleloARotar) return '';
@@ -413,7 +428,7 @@ export default function DocentesPage() {
     }
   }, [page, totalPages]);
 
-  if (!puedeAdministrar) {
+  if (!puedeVerDocentes) {
     return (
       <div className="max-w-4xl mx-auto p-8">
         <div className="bg-red-950/40 border border-red-500/40 rounded-xl p-8 text-center space-y-4">
@@ -449,10 +464,10 @@ export default function DocentesPage() {
           />
         </div>
         <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-          {docentesFiltrados.length === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, docentesFiltrados.length)} / {docentesFiltrados.length}
+          {metaPagination.from}–{metaPagination.to} / {metaPagination.total}
         </span>
         <div style={{ flex: 1 }} />
-        {alertasRotacion.length > 0 && (
+        {puedeGestionarDocentes && alertasRotacion.length > 0 && (
           <button
             onClick={handleRotarTodosPendientes}
             disabled={ejecutandoRotacionMasiva}
@@ -472,20 +487,22 @@ export default function DocentesPage() {
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Sync</span>
         </button>
-        <button
-          onClick={ejecutarAsignacionAutomatica}
-          disabled={ejecutandoAsignacion}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-[3px] border transition"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--color-accent)' }}
-          title="Asignación Automática de Docentes"
-        >
-          <Wand2 className={`w-3.5 h-3.5 ${ejecutandoAsignacion ? 'animate-spin' : ''}`} />
-          <span className="hidden sm:inline">Auto</span>
-        </button>
+        {puedeGestionarDocentes && (
+          <button
+            onClick={ejecutarAsignacionAutomatica}
+            disabled={ejecutandoAsignacion}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-[3px] border transition"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--color-accent)' }}
+            title="Asignación Automática de Docentes"
+          >
+            <Wand2 className={`w-3.5 h-3.5 ${ejecutandoAsignacion ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Auto</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setModalReporte(true)}
-          disabled={docentesFiltrados.length === 0}
+          disabled={docentesPaginados.length === 0}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition cursor-pointer disabled:opacity-50"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--military-gold-primary)' }}
           title="Exportar Reporte de Planta Docente y Carga Horaria PDF"
@@ -493,13 +510,15 @@ export default function DocentesPage() {
           <Printer className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Reporte PDF</span>
         </button>
-        <button
-          onClick={abrirModalNuevo}
-          className="btn btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Registrar Docente
-        </button>
+        {puedeGestionarDocentes && (
+          <button
+            onClick={abrirModalNuevo}
+            className="btn btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Registrar Docente
+          </button>
+        )}
       </div>
 
       {alerta && (
@@ -523,7 +542,7 @@ export default function DocentesPage() {
                   setDocenteNuevoId('');
                   setModalRotar(true);
                 }}
-                className="px-2 py-0.5 text-[10px] font-bold rounded-[2px] flex items-center gap-1"
+                className="px-2 py-0.5 text-xs font-bold rounded-[2px] flex items-center gap-1"
                 style={{ background: '#b59449', color: '#0d120f' }}
               >
                 <ArrowRightLeft className="w-2.5 h-2.5" />{a.paralelo} ({a.dias_en_aula}d)
@@ -575,33 +594,33 @@ export default function DocentesPage() {
                         <td>
                           <div className="flex items-center gap-1.5 max-w-[210px]">
                             {alerta && <span title="Alerta de rotación"><AlertTriangle className="w-3 h-3 text-amber-400 flex-shrink-0" /></span>}
-                            <span className="font-semibold text-[11px] truncate" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{doc.nombre_completo}</span>
+                            <span className="font-semibold text-xs truncate" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{doc.nombre_completo}</span>
                           </div>
                         </td>
-                        <td className="font-mono text-[11px] whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{doc.ci_docente}</td>
+                        <td className="font-mono text-xs whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{doc.ci_docente}</td>
                         <td>
                           <div className="flex items-center gap-0.5 whitespace-nowrap">
                             {(doc.idiomas || []).slice(0, 2).map((idm: string, i: number) => (
-                              <span key={i} className="text-[9px] font-bold px-1 py-0.5 rounded-[2px]"
+                              <span key={i} className="text-xs font-bold px-1 py-0.5 rounded-[2px]"
                                 style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'var(--bg-surface)', color: isSelected ? '#fff' : '#10b981', border: `1px solid ${isSelected ? 'rgba(255,255,255,0.2)' : '#10b98130'}` }}>
                                 {idm}
                               </span>
                             ))}
-                            {(doc.idiomas || []).length > 2 && <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>+{(doc.idiomas || []).length - 2}</span>}
+                            {(doc.idiomas || []).length > 2 && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>+{(doc.idiomas || []).length - 2}</span>}
                           </div>
                         </td>
-                        <td className="font-mono text-[10px] whitespace-nowrap">
+                        <td className="font-mono text-xs whitespace-nowrap">
                           {doc.paralelo_actual
                             ? <span className="text-sky-400 font-bold">{doc.paralelo_actual}</span>
                             : <span style={{ color: 'var(--text-muted)' }}>—</span>}
                         </td>
-                        <td className="text-center font-mono text-[11px] whitespace-nowrap">
+                        <td className="text-center font-mono text-xs whitespace-nowrap">
                           <span className={doc.dias_en_aula >= 14 ? 'text-amber-400 font-bold' : ''} style={{ color: doc.dias_en_aula >= 14 ? '#f59e0b' : (isSelected ? '#fff' : 'var(--text-muted)') }}>
                             {doc.dias_en_aula}d
                           </span>
                         </td>
                         <td className="text-center whitespace-nowrap">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] ${doc.estado === 'Activo' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
+                          <span className={`text-xs font-bold px-1.5 py-0.5 rounded-[2px] ${doc.estado === 'Activo' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                             {doc.estado}
                           </span>
                         </td>
@@ -615,7 +634,7 @@ export default function DocentesPage() {
 
           <div className="tactical-pagination">
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-              Pág. {page} / {totalPages} &bull; {docentesFiltrados.length} registros
+              Pág. {page} / {totalPages} &bull; {metaPagination.total} registros
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -633,7 +652,7 @@ export default function DocentesPage() {
                   <button
                     key={pg}
                     onClick={() => setPage(pg)}
-                    className="w-6 h-6 rounded-[2px] text-[10px] font-mono font-bold transition"
+                    className="w-6 h-6 rounded-[2px] text-xs font-mono font-bold transition"
                     style={{
                       background: pg === page ? 'var(--color-primary)' : 'var(--bg-surface)',
                       color: pg === page ? '#fff' : 'var(--text-main)',
@@ -672,7 +691,7 @@ export default function DocentesPage() {
                     <p className="font-black text-sm" style={{ color: 'var(--text-main)' }}>{doc.nombre_completo}</p>
                     <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>CI: {doc.ci_docente}</p>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[2px] ${doc.estado === 'Activo' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-[2px] ${doc.estado === 'Activo' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                     {doc.estado}
                   </span>
                 </div>
@@ -687,16 +706,16 @@ export default function DocentesPage() {
                 <div className="grid grid-cols-2 gap-1.5">
                   <div className="p-2 rounded-[2px] text-center border" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-fine)' }}>
                     <p className="font-black font-mono text-base" style={{ color: 'var(--text-main)' }}>{doc.dias_en_aula}</p>
-                    <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Días en Aula</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Días en Aula</p>
                   </div>
                   <div className="p-2 rounded-[2px] text-center border" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-fine)' }}>
                     <p className="font-black font-mono text-base" style={{ color: '#10b981' }}>{paralelosDocente.length}</p>
-                    <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Paralelos</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Paralelos</p>
                   </div>
                 </div>
 
                 <div className="space-y-1.5 text-xs border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
-                  <p className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Contacto</p>
+                  <p className="text-xs uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Contacto</p>
                   {doc.telefono && (
                     <div className="flex items-center gap-2">
                       <Phone className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
@@ -706,16 +725,16 @@ export default function DocentesPage() {
                   {doc.email && (
                     <div className="flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
-                      <span className="font-mono text-[10px]" style={{ color: 'var(--text-main)' }}>{doc.email}</span>
+                      <span className="font-mono text-xs" style={{ color: 'var(--text-main)' }}>{doc.email}</span>
                     </div>
                   )}
                 </div>
 
                 <div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
-                  <p className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Idiomas Habilitados</p>
+                  <p className="text-xs uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Idiomas Habilitados</p>
                   <div className="flex flex-wrap gap-1">
                     {(doc.idiomas || []).map((idm: string, i: number) => (
-                      <span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded-[2px] border"
+                      <span key={i} className="text-xs font-bold px-2 py-0.5 rounded-[2px] border"
                         style={{ background: 'var(--bg-card)', borderColor: '#10b98130', color: '#10b981' }}>
                         {idm}
                       </span>
@@ -725,7 +744,7 @@ export default function DocentesPage() {
 
                 {doc.paralelo_actual && (
                   <div className="border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--text-muted)' }}>Paralelo Actual</p>
+                    <p className="text-xs uppercase font-bold mb-1" style={{ color: 'var(--text-muted)' }}>Paralelo Actual</p>
                     <span className="font-mono font-black text-sky-400">{doc.paralelo_actual}</span>
                   </div>
                 )}
@@ -740,7 +759,7 @@ export default function DocentesPage() {
                   <div className="flex gap-1.5">
                     <button
                       onClick={() => setModalBajaDocente({ id: doc.id_docente, nombre: doc.nombre_completo, estado: doc.estado })}
-                      className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${doc.estado === 'Activo' ? 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'}`}
+                      className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold rounded-[2px] transition ${doc.estado === 'Activo' ? 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'}`}
                     >
                       <ShieldAlert className="w-3 h-3" />
                       {doc.estado === 'Activo' ? 'Dar Baja' : 'Reactivar'}
@@ -748,7 +767,7 @@ export default function DocentesPage() {
                     {doc.estado === 'Inactivo' && (
                       <button
                         onClick={() => setModalEliminarFisicoDocente({ id: doc.id_docente, nombre: doc.nombre_completo })}
-                        className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] bg-red-950/60 text-red-300 hover:bg-red-900 border border-red-800/40 transition"
+                        className="flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold rounded-[2px] bg-red-950/60 text-red-300 hover:bg-red-900 border border-red-800/40 transition"
                       >
                         <Trash2 className="w-3 h-3" /> Eliminar
                       </button>
@@ -762,7 +781,7 @@ export default function DocentesPage() {
               <GraduationCap className="w-10 h-10 opacity-20" />
               <div>
                 <p className="text-xs font-semibold" style={{ color: 'var(--text-main)' }}>Selecciona un docente</p>
-                <p className="text-[11px] mt-1">Haz clic en una fila de la tabla para ver el expediente completo y las acciones disponibles.</p>
+                <p className="text-xs mt-1">Haz clic en una fila de la tabla para ver el expediente completo y las acciones disponibles.</p>
               </div>
             </div>
           )}
@@ -929,15 +948,15 @@ export default function DocentesPage() {
 
             <form onSubmit={handleEjecutarRotacion} className="space-y-4 text-xs">
               <div className="p-3 bg-neutral-950 border border-neutral-800 rounded-xl space-y-1">
-                <span className="text-[10px] text-neutral-500 uppercase tracking-wider font-semibold">Paralelo a Relevar</span>
+                <span className="text-xs text-neutral-500 uppercase tracking-wider font-semibold">Paralelo a Relevar</span>
                 <div className="flex items-center justify-between">
                   <p className="font-bold text-white text-base font-mono">{paraleloARotar.codigo_paralelo}</p>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold text-xs">
                     Idioma: {idiomaParaleloRelevo || 'Todos'}
                   </span>
                 </div>
                 {paraleloARotar.docente_actual && (
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-xs text-neutral-400">
                     Docente saliente: <span className="text-amber-300 font-semibold">{paraleloARotar.docente_actual}</span>
                   </p>
                 )}
@@ -1024,7 +1043,7 @@ export default function DocentesPage() {
                     <div key={idx} className="p-2.5 rounded bg-neutral-900 border border-neutral-800 text-xs">
                       <div className="flex justify-between items-center">
                         <span className="font-bold text-amber-300">{asig.paralelo} ({asig.idioma})</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
                           {asig.aula}
                         </span>
                       </div>
@@ -1082,7 +1101,7 @@ export default function DocentesPage() {
                     <div key={idx} className="p-2.5 rounded bg-neutral-900 border border-neutral-800 text-xs">
                       <div className="flex justify-between items-center">
                         <span className="font-bold text-amber-300">{rot.paralelo} ({rot.idioma})</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-semibold">
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-semibold">
                           Relevado tras {rot.dias_anteriores} días
                         </span>
                       </div>
@@ -1096,7 +1115,7 @@ export default function DocentesPage() {
               )}
 
               {resultadoRotacionMasiva.no_rotados && resultadoRotacionMasiva.no_rotados.length > 0 && (
-                <div className="mt-2 p-2 bg-amber-950/40 border border-amber-800/40 rounded text-[11px] text-amber-300 space-y-1">
+                <div className="mt-2 p-2 bg-amber-950/40 border border-amber-800/40 rounded text-xs text-amber-300 space-y-1">
                   <span className="font-bold">Avisos ({resultadoRotacionMasiva.no_rotados.length}):</span>
                   {resultadoRotacionMasiva.no_rotados.map((nr: any, i: number) => (
                     <p key={i}>• {nr.paralelo}: {nr.motivo}</p>
@@ -1152,15 +1171,15 @@ export default function DocentesPage() {
         usuarioEmisor={rolConfig.titulo}
         csvFilename={`planta_docente_${new Date().toISOString().slice(0, 10)}.csv`}
         resumen={[
-          { label: 'Docentes Listados', valor: docentesFiltrados.length },
+          { label: 'Docentes Listados', valor: metaPagination.total },
           {
             label: 'En Paralelo Activo',
-            valor: docentesFiltrados.filter((d) => Boolean(d.paralelo_actual)).length,
+            valor: docentesPaginados.filter((d) => Boolean(d.paralelo_actual)).length,
             highlight: 'emerald',
           },
           {
             label: 'Alerta Relevo >=14d',
-            valor: docentesFiltrados.filter((d) => d.alerta_rotacion_15_dias).length,
+            valor: docentesPaginados.filter((d) => d.alerta_rotacion_15_dias).length,
             highlight: 'amber',
           },
         ]}
@@ -1200,7 +1219,7 @@ export default function DocentesPage() {
             csvValue: (r) => (r.alerta_rotacion_15_dias ? 'RELEVO PENDIENTE' : r.estado || 'Activo'),
           },
         ]}
-        rows={docentesFiltrados}
+        rows={docentesPaginados}
       />
     </div>
   );

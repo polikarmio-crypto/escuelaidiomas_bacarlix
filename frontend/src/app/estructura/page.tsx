@@ -33,7 +33,7 @@ interface GestionInfo {
 }
 
 export default function EstructuraAcademicaPage() {
-  const { esJefeAcademico, esAdmin, rolConfig } = useAuthRole();
+  const { esJefeAcademico, esAdmin, hidratado, autenticado, token, rolConfig } = useAuthRole();
   const puedeGestionar = esJefeAcademico || esAdmin;
 
   const [loading, setLoading] = useState(false);
@@ -174,18 +174,19 @@ export default function EstructuraAcademicaPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeGestionar) return;
     cargarDatos();
-  }, []);
+  }, [hidratado, autenticado, token, puedeGestionar]);
 
   useEffect(() => {
-    if (!gestionSeleccionadaId) return;
+    if (!hidratado || !autenticado || !token || !puedeGestionar || !gestionSeleccionadaId) return;
     if (esSoloLectura) {
       setVistaHistorica(true);
       cargarHistorico(gestionSeleccionadaId);
     } else if (vistaHistorica) {
       cargarHistorico(gestionSeleccionadaId);
     }
-  }, [gestionSeleccionadaId, esSoloLectura]);
+  }, [hidratado, autenticado, token, puedeGestionar, gestionSeleccionadaId, esSoloLectura]);
 
   const mostrarMensaje = (tipo: 'ok' | 'error', mensaje: string) => {
     setAlerta({ tipo, mensaje });
@@ -397,7 +398,7 @@ export default function EstructuraAcademicaPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <FolderTree className="w-3.5 h-3.5" />
             <span>SACA / Estructura Curricular</span>
           </div>
@@ -412,7 +413,7 @@ export default function EstructuraAcademicaPage() {
                 const nextId = parseInt(e.target.value, 10);
                 setGestionSeleccionadaId(nextId);
               }}
-              className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2 py-1 text-[11px] font-mono font-bold text-[var(--text-main)] outline-none"
+              className="bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2 py-1 text-xs font-mono font-bold text-[var(--text-main)] outline-none"
               title="Seleccionar Gestión Académica"
             >
               {gestiones.map((g) => (
@@ -476,7 +477,7 @@ export default function EstructuraAcademicaPage() {
             <button
               type="button"
               onClick={handleDescargarCsv}
-              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold flex items-center gap-1"
+              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1"
             >
               <Download className="w-3 h-3" />
               <span>CSV</span>
@@ -484,7 +485,7 @@ export default function EstructuraAcademicaPage() {
             <button
               type="button"
               onClick={handleDescargarActaJson}
-              className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-main)] text-[10.5px] font-bold flex items-center gap-1"
+              className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-main)] text-xs font-bold flex items-center gap-1"
             >
               <Download className="w-3 h-3" />
               <span>JSON</span>
@@ -515,7 +516,7 @@ export default function EstructuraAcademicaPage() {
                 <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 Paralelos ({historicoData?.paralelos?.length || 0})
               </h3>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-xs font-mono text-[var(--text-muted)]">
                 Gestión {historicoData?.gestion?.anio_gestion || gestionActivaObj?.anio_gestion}
               </span>
             </div>
@@ -543,12 +544,12 @@ export default function EstructuraAcademicaPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-[var(--text-main)]">{p.codigo_paralelo}</span>
-                        <span className="text-[10px] font-mono text-[var(--color-accent)]">{p.inscritos} est.</span>
+                        <span className="text-xs font-mono text-[var(--color-accent)]">{p.inscritos} est.</span>
                       </div>
-                      <p className="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">
+                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                         {p.idioma} • {p.nivel} • {p.docente}
                       </p>
-                      <p className="text-[10px] font-mono text-[var(--text-dim)] truncate">
+                      <p className="text-xs font-mono text-[var(--text-dim)] truncate">
                         {p.aula} • {p.horario} • {p.estado_paralelo}
                       </p>
                     </div>
@@ -564,7 +565,7 @@ export default function EstructuraAcademicaPage() {
                 <button
                   type="button"
                   onClick={() => setTabHistorico('notas')}
-                  className={`px-2.5 py-0.5 rounded-[2px] text-[11px] font-mono font-bold transition ${
+                  className={`px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold transition ${
                     tabHistorico === 'notas'
                       ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -575,7 +576,7 @@ export default function EstructuraAcademicaPage() {
                 <button
                   type="button"
                   onClick={() => setTabHistorico('asistencias')}
-                  className={`px-2.5 py-0.5 rounded-[2px] text-[11px] font-mono font-bold transition ${
+                  className={`px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold transition ${
                     tabHistorico === 'asistencias'
                       ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
@@ -622,13 +623,13 @@ export default function EstructuraAcademicaPage() {
                   <tbody>
                     {(historicoData?.notas || []).map((n: any) => (
                       <tr key={n.id_inscripcion}>
-                        <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">{n.codigo_eie}</td>
+                        <td className="font-mono text-xs text-[var(--color-accent)] font-bold">{n.codigo_eie}</td>
                         <td className="font-semibold text-[var(--text-main)]">{n.estudiante}</td>
-                        <td className="font-mono text-[11px] text-[var(--text-muted)]">{n.ci}</td>
+                        <td className="font-mono text-xs text-[var(--text-muted)]">{n.ci}</td>
                         <td className="text-center font-mono">{n.libros_evaluados}</td>
                         <td className="text-center font-mono font-bold">{n.promedio_final ?? '—'}</td>
                         <td className="text-center font-mono">{n.nota_examen_nivel ?? '—'}</td>
-                        <td className="text-right font-mono text-[10.5px]">
+                        <td className="text-right font-mono text-xs">
                           {n.aprobado_nivel === true ? (
                             <span className="text-emerald-600 dark:text-emerald-400 font-bold">APROBADO</span>
                           ) : n.aprobado_nivel === false ? (
@@ -664,7 +665,7 @@ export default function EstructuraAcademicaPage() {
                   <tbody>
                     {(historicoData?.asistencias || []).map((a: any) => (
                       <tr key={a.id_inscripcion}>
-                        <td className="font-mono text-[11px] text-[var(--color-accent)] font-bold">{a.codigo_eie}</td>
+                        <td className="font-mono text-xs text-[var(--color-accent)] font-bold">{a.codigo_eie}</td>
                         <td className="font-semibold text-[var(--text-main)]">{a.estudiante}</td>
                         <td className="text-center font-mono">{a.total_sesiones}</td>
                         <td className="text-center font-mono text-emerald-500 font-bold">{a.presentes}</td>
@@ -695,7 +696,7 @@ export default function EstructuraAcademicaPage() {
               <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               1. Programas ({programas.length})
             </h3>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">Paso 1</span>
+            <span className="text-xs font-mono text-[var(--text-muted)]">Paso 1</span>
           </div>
 
           <form onSubmit={handleCrearPrograma} className="my-2 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] space-y-1.5 text-xs shrink-0">
@@ -755,10 +756,10 @@ export default function EstructuraAcademicaPage() {
                 >
                   <div className="min-w-0 pr-1">
                     <h4 className="font-bold text-[var(--text-main)] truncate">{p.nombre_programa}</h4>
-                    <p className="text-[10.5px] text-[var(--text-muted)] truncate">
+                    <p className="text-xs text-[var(--text-muted)] truncate">
                       {p.idioma?.nombre_idioma} • {p.tipo_programa?.nombre_tipo_programa || p.tipoPrograma?.nombre_tipo_programa}
                     </p>
-                    <span className="text-[10px] text-[var(--color-accent)] font-mono font-bold">
+                    <span className="text-xs text-[var(--color-accent)] font-mono font-bold">
                       {p.niveles?.length || 0} niveles configurados
                     </span>
                   </div>
@@ -788,7 +789,7 @@ export default function EstructuraAcademicaPage() {
               <Layers className="w-3.5 h-3.5 text-emerald-500" />
               2. Niveles: <span className="text-[var(--color-accent)] truncate max-w-[120px]">{programaSeleccionado?.nombre_programa || '—'}</span>
             </h3>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">Paso 2</span>
+            <span className="text-xs font-mono text-[var(--text-muted)]">Paso 2</span>
           </div>
 
           {programaSeleccionado ? (
@@ -849,7 +850,7 @@ export default function EstructuraAcademicaPage() {
                         <h4 className="font-bold text-[var(--text-main)] truncate">
                           Nivel {n.numero_nivel}: {n.nombre_nivel}
                         </h4>
-                        <p className="text-[10.5px] text-[var(--text-muted)] font-mono truncate">
+                        <p className="text-xs text-[var(--text-muted)] font-mono truncate">
                           {n.libros?.length || 0} de {n.cantidad_libros_nivel} libros asignados
                         </p>
                       </div>
@@ -885,7 +886,7 @@ export default function EstructuraAcademicaPage() {
               <BookOpen className="w-3.5 h-3.5 text-purple-500" />
               3. Libros: <span className="text-emerald-600 dark:text-emerald-400 truncate max-w-[120px]">{nivelSeleccionado?.nombre_nivel || '—'}</span>
             </h3>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">Paso 3</span>
+            <span className="text-xs font-mono text-[var(--text-muted)]">Paso 3</span>
           </div>
 
           {nivelSeleccionado ? (
@@ -927,7 +928,7 @@ export default function EstructuraAcademicaPage() {
                     className="p-2 rounded-[2px] border border-[var(--border-fine)] bg-[var(--bg-surface)] flex items-center justify-between text-xs font-mono"
                   >
                     <div className="flex items-center gap-2 truncate">
-                      <span className="w-4 h-4 rounded-[1px] bg-purple-950/40 text-purple-400 border border-purple-500/30 flex items-center justify-center font-mono text-[9.5px] font-bold shrink-0">
+                      <span className="w-4 h-4 rounded-[1px] bg-purple-950/40 text-purple-400 border border-purple-500/30 flex items-center justify-center font-mono text-xs font-bold shrink-0">
                         {lib.numero_libro}
                       </span>
                       <span className="font-semibold text-[var(--text-main)] font-sans truncate">{lib.nombre_libro}</span>
@@ -1000,19 +1001,19 @@ export default function EstructuraAcademicaPage() {
 
               {modoApertura === 'automatico' ? (
                 <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-[var(--text-muted)] block">
+                  <span className="text-xs font-mono uppercase text-[var(--text-muted)] block">
                     Siguiente Periodo Correlativo Sugerido
                   </span>
                   <p className="text-lg font-black font-mono text-[var(--color-accent)]">{siguienteSugerido}</p>
                   {!puedeAperturarAuto && (
-                    <p className="text-[11px] text-red-500 font-semibold">
+                    <p className="text-xs text-red-500 font-semibold">
                       El periodo correlativo ({siguienteSugerido}) excede el máximo permitido ({anioMaximoServer}).
                     </p>
                   )}
                 </div>
               ) : (
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">
                     Año de Gestión ({anioActualServer} a {anioMaximoServer}) *
                   </label>
                   <input
@@ -1024,14 +1025,14 @@ export default function EstructuraAcademicaPage() {
                     className="w-full bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2.5 py-1.5 text-xs font-mono font-bold text-[var(--text-main)]"
                     required
                   />
-                  <span className="text-[10px] font-mono text-[var(--text-muted)] block mt-1">
+                  <span className="text-xs font-mono text-[var(--text-muted)] block mt-1">
                     Bloqueado para años pasados (&lt; {anioActualServer}) y futuros &gt; {anioMaximoServer}.
                   </span>
                 </div>
               )}
 
               <div>
-                <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Estado Inicial</label>
+                <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Estado Inicial</label>
                 <select
                   value={estadoApertura}
                   onChange={(e) => setEstadoApertura(e.target.value as 'Activa' | 'Cerrada')}

@@ -256,7 +256,7 @@ export default function OfertaModalidades() {
                   <span className="text-[#D97706] dark:text-[#F59E0B] font-bold">
                     CODE: {prog.codigo}
                   </span>
-                  <span className="text-zinc-500 text-[10px]">
+                  <span className="text-zinc-500 text-xs">
                     CEDMIL
                   </span>
                 </div>
@@ -273,26 +273,26 @@ export default function OfertaModalidades() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#D4D4D0] dark:border-[#242B27] text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#D4D4D0] dark:border-[#242B27] text-xs font-mono text-zinc-600 dark:text-zinc-400">
                   <div className="p-2 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27]">
-                    <span className="text-[9px] text-zinc-500 uppercase block">Carga Horaria</span>
+                    <span className="text-xs text-zinc-500 uppercase block">Carga Horaria</span>
                     <span className="text-[#111312] dark:text-white font-bold">{prog.duracion}</span>
                   </div>
                   <div className="p-2 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27]">
-                    <span className="text-[9px] text-zinc-500 uppercase block">Material Oficial</span>
+                    <span className="text-xs text-zinc-500 uppercase block">Material Oficial</span>
                     <span className="text-[#111312] dark:text-white font-bold truncate block">{prog.libros}</span>
                   </div>
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-zinc-500 block">
+                  <span className="text-xs font-mono uppercase text-zinc-500 block">
                     Turnos y Modalidades:
                   </span>
                   <div className="flex flex-wrap gap-1">
                     {prog.modalidades.map((mod, i) => (
                       <span
                         key={i}
-                        className="px-2 py-0.5 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] text-zinc-700 dark:text-zinc-300 text-[10px] font-mono"
+                        className="px-2 py-0.5 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] text-zinc-700 dark:text-zinc-300 text-xs font-mono"
                       >
                         {mod}
                       </span>

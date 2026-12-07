@@ -42,7 +42,7 @@ interface KpiCard {
 }
 
 export default function DashboardSacaPage() {
-  const { rolActivo, usuario, esAdmin, esJefeAcademico, esDocente, esEstudiante, esCajero, esAlmacenero } = useAuthRole();
+  const { rolActivo, usuario, hidratado, autenticado, token, esAdmin, esJefeAcademico, esDocente, esEstudiante, esCajero, esAlmacenero } = useAuthRole();
   const esEjecutivo = esAdmin || esJefeAcademico;
 
   const [data, setData] = useState<any | null>(null);
@@ -80,8 +80,9 @@ export default function DashboardSacaPage() {
   }, [rolActivo, usuario.id_estudiante, usuario.id_docente, usuario.email, usuario.ci, esEjecutivo, filtroIdiomaId]);
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token) return;
     cargarDashboard();
-  }, [cargarDashboard]);
+  }, [hidratado, autenticado, token, cargarDashboard]);
 
   const handleIdiomaFilterChange = (val: string) => {
     setFiltroIdiomaId(val);
@@ -91,7 +92,7 @@ export default function DashboardSacaPage() {
   const renderTopBar = (badgeLabel: string, extraControls?: React.ReactNode) => (
     <div className="min-h-[36px] lg:h-9 shrink-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 lg:py-0 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px]">
       <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[10.5px] font-bold shrink-0">
+        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
           <span>{badgeLabel}</span>
         </div>
@@ -102,7 +103,7 @@ export default function DashboardSacaPage() {
           <span className="font-bold text-[var(--text-main)] truncate font-sans">
             {usuario.nombre || 'Usuario SACA'}
           </span>
-          <span className="text-[10px] text-[var(--text-muted)] font-mono hidden md:inline">
+          <span className="text-xs text-[var(--text-muted)] font-mono hidden md:inline">
             [{rolActivo} • GESTIÓN {data?.gestion_activa || new Date().getFullYear()}]
           </span>
         </div>
@@ -113,7 +114,7 @@ export default function DashboardSacaPage() {
         <button
           onClick={() => cargarDashboard()}
           disabled={loading}
-          className="btn btn-secondary flex items-center gap-1.5 text-[10.5px] px-2.5 py-1 rounded-[2px]"
+          className="btn btn-secondary flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-[2px]"
           title="Refrescar telemetría"
         >
           <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
@@ -138,7 +139,7 @@ export default function DashboardSacaPage() {
               className="px-2.5 sm:px-3 py-2 lg:py-1.5 flex flex-col justify-between bg-[var(--bg-card)] hover:bg-[var(--bg-surface)]/60 transition-colors"
             >
               <div className="flex items-center justify-between text-[var(--text-muted)]">
-                <span className="text-[9.5px] font-bold uppercase tracking-wider truncate font-sans">
+                <span className="text-xs font-bold uppercase tracking-wider truncate font-sans">
                   {kpi.label}
                 </span>
                 <Icon className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
@@ -148,7 +149,7 @@ export default function DashboardSacaPage() {
                   {kpi.value}
                 </p>
                 {kpi.sub && (
-                  <span className="text-[9.5px] text-[var(--text-muted)] font-mono truncate text-right">
+                  <span className="text-xs text-[var(--text-muted)] font-mono truncate text-right">
                     {kpi.sub}
                   </span>
                 )}
@@ -192,7 +193,7 @@ export default function DashboardSacaPage() {
               {(est.mejor_promedio_badges || []).map((badge: string, idx: number) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded-[2px] bg-amber-500 text-zinc-950 font-mono text-[10.5px] font-black"
+                  className="px-2 py-0.5 rounded-[2px] bg-amber-500 text-zinc-950 font-mono text-xs font-black"
                 >
                   ★ {badge}
                 </span>
@@ -204,11 +205,11 @@ export default function DashboardSacaPage() {
         <div className="lg:flex-1 min-h-0 grid grid-cols-12 gap-2.5 lg:overflow-hidden">
           <div className="col-span-12 md:col-span-7 lg:col-span-8 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col lg:overflow-hidden shadow-xs">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--border-fine)] shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 Mis Cursos, Notas y Asistencia
               </span>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-xs font-mono text-[var(--text-muted)]">
                 {cursos.length} curso(s) activos
               </span>
             </div>
@@ -233,7 +234,7 @@ export default function DashboardSacaPage() {
                             <h4 className="text-xs font-bold text-[var(--text-main)]">
                               {c.idioma} — {c.nivel} ({c.codigo_paralelo})
                             </h4>
-                            <p className="text-[10.5px] font-mono text-[var(--text-muted)]">
+                            <p className="text-xs font-mono text-[var(--text-muted)]">
                               Docente: {c.docente} • {c.aula} • {c.horario}
                             </p>
                           </div>
@@ -253,7 +254,7 @@ export default function DashboardSacaPage() {
                           {c.libros.map((lib: any, idx: number) => (
                             <span
                               key={idx}
-                              className="px-2 py-0.5 rounded-[2px] text-[10px] font-mono bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-main)]"
+                              className="px-2 py-0.5 rounded-[2px] text-xs font-mono bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-main)]"
                             >
                               {lib.libro}: <strong>{lib.nota_final ?? lib.estado}</strong>
                             </span>
@@ -270,7 +271,7 @@ export default function DashboardSacaPage() {
           <div className="col-span-12 md:col-span-5 lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col justify-between gap-3 lg:overflow-hidden shadow-xs">
             <div className="space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-[var(--border-fine)]">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Mi Expediente & Pagos
                 </span>
@@ -345,11 +346,11 @@ export default function DashboardSacaPage() {
         <div className="lg:flex-1 min-h-0 grid grid-cols-12 gap-2.5 lg:overflow-hidden">
           <div className="col-span-12 md:col-span-7 lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col lg:overflow-hidden shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-fine)] shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 Mis Paralelos Asignados ({cursos.length})
               </span>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-xs font-mono text-[var(--text-muted)]">
                 Idiomas: {(doc?.idiomas || []).join(', ') || 'Asignados'}
               </span>
             </div>
@@ -375,13 +376,13 @@ export default function DashboardSacaPage() {
                             <FlagStripe gradient={f.gradient} pais={f.pais} size="xs" />
                             <span className="font-mono">{c.codigo_paralelo}</span>
                           </div>
-                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                          <span className="text-xs font-mono text-[var(--text-muted)]">
                             {c.idioma} • {c.nivel}
                           </span>
                         </td>
-                        <td className="text-[11px] font-mono text-[var(--text-muted)]">
+                        <td className="text-xs font-mono text-[var(--text-muted)]">
                           <div>{c.aula}</div>
-                          <div className="text-[10px]">{c.horario}</div>
+                          <div className="text-xs">{c.horario}</div>
                         </td>
                         <td className="text-center font-mono font-bold">{c.inscritos}</td>
                         <td className="text-center font-mono font-bold text-[var(--color-accent)]">
@@ -407,7 +408,7 @@ export default function DashboardSacaPage() {
 
           <div className="col-span-12 md:col-span-5 lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col justify-between gap-2 lg:overflow-hidden shadow-xs">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--border-fine)] shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5">
                 <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
                 Mejores Estudiantes en Mis Cursos
               </span>
@@ -431,7 +432,7 @@ export default function DashboardSacaPage() {
                           <span className="text-amber-500">★</span>
                           <span className="truncate">{h.nombre_completo}</span>
                         </div>
-                        <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1">
+                        <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1">
                           <FlagStripe gradient={f.gradient} pais={f.pais} size="xs" /> {h.badge}
                         </span>
                       </div>
@@ -445,13 +446,13 @@ export default function DashboardSacaPage() {
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--border-fine)] shrink-0">
-              <Link href="/paralelos" className="btn btn-secondary text-[10.5px] py-1.5 justify-center">
+              <Link href="/paralelos" className="btn btn-secondary text-xs py-1.5 justify-center">
                 <Layers className="w-3 h-3" /> Paralelos
               </Link>
-              <Link href="/calificaciones" className="btn btn-primary text-[10.5px] py-1.5 justify-center">
+              <Link href="/calificaciones" className="btn btn-primary text-xs py-1.5 justify-center">
                 <Award className="w-3 h-3" /> Calificar
               </Link>
-              <Link href="/asistencia" className="btn btn-secondary text-[10.5px] py-1.5 justify-center">
+              <Link href="/asistencia" className="btn btn-secondary text-xs py-1.5 justify-center">
                 <UserCheck className="w-3 h-3" /> Asistencia
               </Link>
             </div>
@@ -468,7 +469,7 @@ export default function DashboardSacaPage() {
 
     const kpisCajero: KpiCard[] = [
       { label: 'En Sala de Espera', value: cajas.en_espera ?? 0, sub: 'Turnos activos', icon: Timer },
-      { label: 'Atendidos Hoy', value: cajas.atendidas_hoy ?? 0, sub: `${cajas.promedio_espera_minutos ?? 4.5} min prom.`, icon: CheckCircle2 },
+      { label: 'Atendidos Hoy', value: cajas.atendidas_hoy ?? 0, sub: `${cajas.promedio_espera_minutos ?? 0} min prom.`, icon: CheckCircle2 },
       { label: 'Ingresos Hoy', value: `Bs ${fin.ingresos_hoy_bs ?? 0}`, sub: `Mes: Bs ${fin.ingresos_mes_bs ?? 0}`, icon: Wallet },
       { label: 'Ventanillas', value: cajas.ventanillas_activas ?? cajasDetalle.length, sub: 'Operativas', icon: Landmark },
     ];
@@ -497,15 +498,15 @@ export default function DashboardSacaPage() {
               >
                 <div>
                   <h4 className="font-bold text-sm text-[var(--text-main)]">{c.nombre_caja}</h4>
-                  <p className="text-[11px] text-[var(--text-muted)] font-mono">{c.ubicacion_caja}</p>
+                  <p className="text-xs text-[var(--text-muted)] font-mono">{c.ubicacion_caja}</p>
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-3 mt-3 border-t border-[var(--border-fine)] font-mono text-xs">
                   <div>
-                    <span className="text-[10px] text-[var(--text-muted)] block">EN ESPERA</span>
+                    <span className="text-xs text-[var(--text-muted)] block">EN ESPERA</span>
                     <strong className="text-lg text-amber-500">{c.en_espera}</strong>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[var(--text-muted)] block">ATENDIDOS HOY</span>
+                    <span className="text-xs text-[var(--text-muted)] block">ATENDIDOS HOY</span>
                     <strong className="text-lg text-emerald-500">{c.atendidas_hoy}</strong>
                   </div>
                 </div>
@@ -640,7 +641,7 @@ export default function DashboardSacaPage() {
         aria-label="Filtrar métricas por idioma"
         value={filtroIdiomaId}
         onChange={(e) => handleIdiomaFilterChange(e.target.value)}
-        className="bg-transparent text-[11px] font-mono font-bold text-[var(--text-main)] outline-none cursor-pointer"
+        className="bg-transparent text-xs font-mono font-bold text-[var(--text-main)] outline-none cursor-pointer"
       >
         <option value="">Todos los idiomas</option>
         {idiomasCatalogo.map((idm) => (
@@ -669,7 +670,7 @@ export default function DashboardSacaPage() {
             </div>
             <button
               onClick={() => handleIdiomaFilterChange('')}
-              className="flex items-center gap-1 px-2.5 py-0.5 rounded-[2px] bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--color-accent)] transition-colors font-bold text-[10.5px]"
+              className="flex items-center gap-1 px-2.5 py-0.5 rounded-[2px] bg-[var(--bg-card)] border border-[var(--border-fine)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--color-accent)] transition-colors font-bold text-xs"
             >
               × Ver todos los idiomas
             </button>
@@ -681,11 +682,11 @@ export default function DashboardSacaPage() {
 
         <div className="col-span-12 md:col-span-6 lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-2.5 flex flex-col justify-between shadow-xs lg:overflow-hidden">
           <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-[var(--border-fine)] shrink-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
               <Globe className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               Estudiantes por Idioma
             </span>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+            <span className="text-xs font-mono text-[var(--text-muted)]">
               {selectedIdNum ? 'FILTRADO' : `${metricasIdiomas.length} IDIOMAS`}
             </span>
           </div>
@@ -705,7 +706,7 @@ export default function DashboardSacaPage() {
             )}
           </div>
 
-          <div className="pt-1.5 border-t border-[var(--border-fine)] flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+          <div className="pt-1.5 border-t border-[var(--border-fine)] flex items-center justify-between text-xs font-mono text-[var(--text-muted)] shrink-0">
             <span>Clic en idioma para filtrar</span>
             <span className="text-emerald-600 dark:text-emerald-400 font-bold">● EN LÍNEA</span>
           </div>
@@ -713,11 +714,11 @@ export default function DashboardSacaPage() {
 
         <div className="col-span-12 md:col-span-6 lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-2.5 flex flex-col justify-between shadow-xs lg:overflow-hidden">
           <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-[var(--border-fine)] shrink-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
               <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               Docentes por Idioma
             </span>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+            <span className="text-xs font-mono text-[var(--text-muted)]">
               HABILITADOS / AULA
             </span>
           </div>
@@ -737,7 +738,7 @@ export default function DashboardSacaPage() {
             )}
           </div>
 
-          <div className="pt-1.5 border-t border-[var(--border-fine)] flex items-center justify-between text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+          <div className="pt-1.5 border-t border-[var(--border-fine)] flex items-center justify-between text-xs font-mono text-[var(--text-muted)] shrink-0">
             <span>Rotación cada 15 días</span>
             <Link href="/docentes" className="text-[var(--color-accent)] hover:underline font-bold">
               Ver Plantel &rarr;
@@ -747,11 +748,11 @@ export default function DashboardSacaPage() {
 
         <div className="col-span-12 lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-2.5 flex flex-col justify-between shadow-xs lg:overflow-hidden">
           <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-[var(--border-fine)] shrink-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
               <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
               Cuadro de Honor por Idioma
             </span>
-            <span className="text-[9.5px] px-1.5 py-0.2 rounded-[2px] bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono font-bold border border-amber-500/30">
+            <span className="text-xs px-1.5 py-0.2 rounded-[2px] bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono font-bold border border-amber-500/30">
               NOTA &ge; 71
             </span>
           </div>
@@ -775,7 +776,7 @@ export default function DashboardSacaPage() {
                         <span className="truncate">{h.nombre_completo}</span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-[9.5px] font-black flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded-[2px] bg-amber-500/20 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40 dark:border-amber-500/60 font-mono text-xs font-black flex items-center gap-1.5">
                           <span className="text-sm leading-none shrink-0" aria-hidden="true" title={f.pais}>{f.flag}</span> {h.badge}
                         </span>
                       </div>
@@ -784,7 +785,7 @@ export default function DashboardSacaPage() {
                       <span className="font-mono font-black text-sm text-emerald-600 dark:text-emerald-400 tabular-nums">
                         {h.promedio}
                       </span>
-                      <span className="block text-[9px] font-mono text-[var(--text-muted)]">PTS</span>
+                      <span className="block text-xs font-mono text-[var(--text-muted)]">PTS</span>
                     </div>
                   </div>
                 );
@@ -793,10 +794,10 @@ export default function DashboardSacaPage() {
           </div>
 
           <div className="pt-1.5 border-t border-[var(--border-fine)] grid grid-cols-2 gap-1.5 shrink-0">
-            <Link href="/calificaciones" className="btn btn-secondary text-[10px] font-bold py-1 justify-center">
+            <Link href="/calificaciones" className="btn btn-secondary text-xs font-bold py-1 justify-center">
               <Award className="w-3 h-3 text-[var(--color-accent)]" /> Calificaciones
             </Link>
-            <Link href="/estudiantes" className="btn btn-secondary text-[10px] font-bold py-1 justify-center">
+            <Link href="/estudiantes" className="btn btn-secondary text-xs font-bold py-1 justify-center">
               <Users className="w-3 h-3 text-[var(--color-accent)]" /> Estudiantes
             </Link>
           </div>
@@ -806,11 +807,11 @@ export default function DashboardSacaPage() {
       <div className="lg:h-40 shrink-0 grid grid-cols-12 gap-2.5 lg:overflow-hidden">
         <div className="col-span-12 md:col-span-7 lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-2.5 flex flex-col justify-between shadow-xs lg:overflow-hidden">
           <div className="flex items-center justify-between pb-1 border-b border-[var(--border-fine)]">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
               <FolderTree className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               Programas Oficiales (CEDMIL)
             </span>
-            <Link href="/estructura" className="text-[10px] font-mono text-[var(--color-accent)] hover:underline font-bold">
+            <Link href="/estructura" className="text-xs font-mono text-[var(--color-accent)] hover:underline font-bold">
               Estructura Curricular &rarr;
             </Link>
           </div>
@@ -818,14 +819,14 @@ export default function DashboardSacaPage() {
           <div className="flex-1 min-h-0 overflow-x-auto lg:overflow-y-auto">
             <table className="w-full min-w-[420px] text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[var(--border-fine)] text-[10px] font-mono text-[var(--text-muted)] uppercase">
+                <tr className="border-b border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)] uppercase">
                   <th className="py-1 px-2">Idioma</th>
                   <th className="py-1 px-2">Programa</th>
                   <th className="py-1 px-2">Niveles</th>
                   <th className="py-1 px-2 text-right">Estado</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-fine)] font-mono text-[11px]">
+              <tbody className="divide-y divide-[var(--border-fine)] font-mono text-xs">
                 {planesOficiales.map((plan: any, idx: number) => (
                   <tr key={plan.id_programa || idx} className="hover:bg-[var(--bg-surface)]/60 transition-colors">
                     <td className="py-1 px-2 font-bold text-[var(--color-accent)]">
@@ -837,9 +838,9 @@ export default function DashboardSacaPage() {
                     <td className="py-1 px-2 font-sans font-semibold text-[var(--text-main)] truncate max-w-[200px]">
                       {plan.nombre}
                     </td>
-                    <td className="py-1 px-2 text-[var(--text-muted)] text-[10px]">{plan.niveles}</td>
+                    <td className="py-1 px-2 text-[var(--text-muted)] text-xs">{plan.niveles}</td>
                     <td className="py-1 px-2 text-right">
-                      <span className="text-[9.5px] px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] text-[var(--text-main)] font-bold">
+                      <span className="text-xs px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] text-[var(--text-main)] font-bold">
                         {plan.estado}
                       </span>
                     </td>
@@ -852,11 +853,11 @@ export default function DashboardSacaPage() {
 
         <div className="col-span-12 md:col-span-5 lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-2.5 flex flex-col justify-between shadow-xs lg:overflow-hidden">
           <div className="flex items-center justify-between pb-1 border-b border-[var(--border-fine)]">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)] flex items-center gap-1.5 font-sans">
               <Activity className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               Auditoría en Vivo
             </span>
-            <Link href="/logs" className="text-[10px] font-mono text-[var(--color-accent)] hover:underline font-bold">
+            <Link href="/logs" className="text-xs font-mono text-[var(--color-accent)] hover:underline font-bold">
               Ver Logs &rarr;
             </Link>
           </div>
@@ -868,14 +869,14 @@ export default function DashboardSacaPage() {
                 className="p-1 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] flex items-center justify-between text-xs font-mono"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[10px] text-[var(--color-accent)] font-bold shrink-0">
+                  <span className="text-xs text-[var(--color-accent)] font-bold shrink-0">
                     {act.hora}
                   </span>
                   <div className="min-w-0 truncate">
-                    <span className="text-[10.5px] text-[var(--text-main)] font-sans font-medium truncate">
+                    <span className="text-xs text-[var(--text-main)] font-sans font-medium truncate">
                       {act.accion}
                     </span>
-                    <span className="text-[9.5px] text-[var(--text-muted)] ml-1.5">• {act.usuario}</span>
+                    <span className="text-xs text-[var(--text-muted)] ml-1.5">• {act.usuario}</span>
                   </div>
                 </div>
                 <ChevronRight className="w-3 h-3 text-[var(--text-muted)] shrink-0 ml-1" />

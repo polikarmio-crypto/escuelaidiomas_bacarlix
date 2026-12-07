@@ -86,6 +86,15 @@ export async function swrFetchJson<T>(
 
 export function prefetchApi(url: string): void {
   if (typeof window === 'undefined') return;
+  try {
+    if (url.includes('/api/v1/')) {
+      const token = sessionStorage.getItem('eie_token');
+      if (!token) return;
+    }
+  } catch {
+    return;
+  }
+
   const cached = getCachedData(url, 20_000);
   if (cached?.isFresh) return;
 

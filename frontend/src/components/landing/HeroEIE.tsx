@@ -214,7 +214,7 @@ export default function HeroEIE() {
 
       <div className="relative max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-12">
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#D4D4D0] dark:border-[#242B27] pb-3 text-[11px] font-mono text-[#4B524E] dark:text-zinc-400">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#D4D4D0] dark:border-[#242B27] pb-3 text-xs font-mono text-[#4B524E] dark:text-zinc-400">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1.5 text-[#D97706] dark:text-[#F59E0B] font-bold tracking-wider">
               <Compass className="w-3.5 h-3.5" />
@@ -234,7 +234,7 @@ export default function HeroEIE() {
             >
               ID: [{scrambledCode}]
             </span>
-            <span className="text-[#1B3B2B] dark:text-emerald-400 bg-[#1B3B2B]/10 dark:bg-[#4D6B53]/20 px-2 py-0.5 border border-[#1B3B2B]/30 dark:border-[#4D6B53]/40 text-[10px] font-bold">
+            <span className="text-[#1B3B2B] dark:text-emerald-400 bg-[#1B3B2B]/10 dark:bg-[#4D6B53]/20 px-2 py-0.5 border border-[#1B3B2B]/30 dark:border-[#4D6B53]/40 text-xs font-bold">
               CONVOCATORIA II-2026
             </span>
           </div>
@@ -268,25 +268,25 @@ export default function HeroEIE() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 pt-2">
               <div className="p-3 sm:p-4 bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] hover:border-[#D97706] dark:hover:border-[#F59E0B]/50 transition shadow-xs">
-                <span className="text-[10px] font-mono text-zinc-500 uppercase block">Currícula</span>
+                <span className="text-xs font-mono text-zinc-500 uppercase block">Currícula</span>
                 <span className="text-xl sm:text-2xl font-black font-mono text-[#D97706] dark:text-[#F59E0B] tabular-nums">
                   36 Libros
                 </span>
-                <span className="text-[11px] text-zinc-600 dark:text-zinc-400 block mt-0.5">American Language Course</span>
+                <span className="text-xs text-zinc-600 dark:text-zinc-400 block mt-0.5">American Language Course</span>
               </div>
               <div className="p-3 sm:p-4 bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] hover:border-[#1B3B2B] dark:hover:border-[#4D6B53]/80 transition shadow-xs">
-                <span className="text-[10px] font-mono text-zinc-500 uppercase block">Rotación</span>
+                <span className="text-xs font-mono text-zinc-500 uppercase block">Rotación</span>
                 <span className="text-xl sm:text-2xl font-black font-mono text-[#111312] dark:text-white tabular-nums">
                   15 Días
                 </span>
-                <span className="text-[11px] text-zinc-600 dark:text-zinc-400 block mt-0.5">Adaptación de Acentos</span>
+                <span className="text-xs text-zinc-600 dark:text-zinc-400 block mt-0.5">Adaptación de Acentos</span>
               </div>
               <div className="p-3 sm:p-4 bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] hover:border-emerald-600 dark:hover:border-emerald-500/50 transition shadow-xs">
-                <span className="text-[10px] font-mono text-zinc-500 uppercase block">Cobertura</span>
+                <span className="text-xs font-mono text-zinc-500 uppercase block">Cobertura</span>
                 <span className="text-xl sm:text-2xl font-black font-mono text-[#1B3B2B] dark:text-emerald-400 tabular-nums">
                   9 Sedes
                 </span>
-                <span className="text-[11px] text-zinc-600 dark:text-zinc-400 block mt-0.5">Todo el Territorio Nacional</span>
+                <span className="text-xs text-zinc-600 dark:text-zinc-400 block mt-0.5">Todo el Territorio Nacional</span>
               </div>
             </div>
 
@@ -339,7 +339,7 @@ export default function HeroEIE() {
               <div className="hud-bracket-bl" />
               <div className="hud-bracket-br" />
 
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#D4D4D0] dark:border-[#242B27] text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+              <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#D4D4D0] dark:border-[#242B27] text-xs font-mono text-zinc-500 dark:text-zinc-400">
                 <span className="text-[#D97706] dark:text-[#F59E0B] font-bold">{slide.categoria}</span>
                 <span className="tabular-nums">SLIDE // [{current + 1} DE {CAROUSEL_SLIDES.length}]</span>
               </div>
@@ -357,7 +357,7 @@ export default function HeroEIE() {
                   <span className="text-xs font-black font-mono text-amber-300 dark:text-[#F59E0B] block leading-none">
                     {slide.metrica}
                   </span>
-                  <span className="text-[9px] font-mono text-zinc-300 uppercase">
+                  <span className="text-xs font-mono text-zinc-300 uppercase">
                     {slide.metricaLabel}
                   </span>
                 </div>

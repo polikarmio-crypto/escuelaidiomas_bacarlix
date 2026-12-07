@@ -21,18 +21,19 @@ import {
   Shield
 } from 'lucide-react';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
 import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 
 export default function InscripcionesPage() {
-  const { esJefeAcademico, esEstudiante, esAdmin, rolConfig, usuario } = useAuthRole();
-  const puedeInscribir = esJefeAcademico || esAdmin;
+  const { esJefeAcademico, esEstudiante, esAdmin, esSecretaria, hidratado, autenticado, token, rolConfig, usuario } = useAuthRole();
+  const puedeInscribir = esJefeAcademico || esAdmin || esSecretaria;
 
-  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 56, minItems: 4, maxItems: 25 });
+  const pageSize = 10;
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [inscripciones, setInscripciones] = useState<any[]>([]);
+  const [metaPagination, setMetaPagination] = useState({ total: 0, last_page: 1 });
   const [paralelos, setParalelos] = useState<any[]>([]);
   const [estudiantesElegibles, setEstudiantesElegibles] = useState<any[]>([]);
   const [loadingEstudiantes, setLoadingEstudiantes] = useState(false);
@@ -60,7 +61,7 @@ export default function InscripcionesPage() {
     }
     setLoadingEstudiantes(true);
     try {
-      const res = await fetch(`/api/v1/estudiantes?id_paralelo_destino=${idParalelo}&per_page=100`);
+      const res = await fetch(`/api/v1/estudiantes?id_paralelo_destino=${idParalelo}&page=1`);
       if (res.ok) {
         const d = await res.json();
         const lista = d.data || [];
@@ -91,6 +92,10 @@ export default function InscripcionesPage() {
   };
 
   const cargarDatos = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!hidratado || !autenticado || !token || (!puedeInscribir && !esEstudiante)) {
+      setLoading(false);
+      return;
+    }
     let signal = externalSignal;
     if (!signal) {
       if (activeAbortRef.current) activeAbortRef.current.abort();
@@ -99,17 +104,33 @@ export default function InscripcionesPage() {
       signal = ctrl.signal;
     }
 
-    let urlIns = '/api/v1/inscripciones?per_page=100';
-    if (esEstudiante) {
-      if (usuario.id_estudiante) urlIns += `&id_estudiante=${usuario.id_estudiante}`;
-      else if (usuario.email) urlIns += `&email=${encodeURIComponent(usuario.email)}`;
+    const paramsIns = new URLSearchParams({ page: String(page) });
+    if (busqueda.trim() && !esEstudiante) {
+      paramsIns.set('q', busqueda.trim());
     }
+    if (esEstudiante) {
+      if (usuario.id_estudiante) paramsIns.set('id_estudiante', String(usuario.id_estudiante));
+      else if (usuario.email) paramsIns.set('email', usuario.email);
+    }
+    const urlIns = `/api/v1/inscripciones?${paramsIns.toString()}`;
+
+    const applyIns = (resIns: any) => {
+      const lista = Array.isArray(resIns) ? resIns : (resIns?.data || []);
+      setInscripciones(lista);
+      setMetaPagination({
+        total: Number(resIns?.meta?.total ?? lista.length),
+        last_page: Math.max(1, Number(resIns?.meta?.last_page ?? 1)),
+      });
+    };
+
+    const unwrapParalelos = (resPar: any) =>
+      Array.isArray(resPar) ? resPar : (resPar?.data || []);
 
     const cachedIns = !bypassCache ? getCachedData<any>(urlIns) : null;
     if (cachedIns) {
-      setInscripciones(cachedIns.data?.data || []);
-      const cachedPar = !esEstudiante ? getCachedData<any[]>('/api/v1/paralelos') : null;
-      if (cachedPar) setParalelos(cachedPar.data || []);
+      applyIns(cachedIns.data);
+      const cachedPar = !esEstudiante ? getCachedData<any>('/api/v1/paralelos?page=1') : null;
+      if (cachedPar) setParalelos(unwrapParalelos(cachedPar.data));
       setLoading(false);
     } else {
       setLoading(true);
@@ -117,15 +138,15 @@ export default function InscripcionesPage() {
 
     try {
       const [dataIns, dataPar] = await Promise.all([
-        swrFetchJson<any>(urlIns, { signal, bypassCache, onCacheHit: (d) => setInscripciones(d?.data || []) }),
+        swrFetchJson<any>(urlIns, { signal, bypassCache, onCacheHit: applyIns }),
         esEstudiante
           ? Promise.resolve(null)
-          : swrFetchJson<any[]>('/api/v1/paralelos', { signal, bypassCache, onCacheHit: (d) => setParalelos(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+          : swrFetchJson<any>('/api/v1/paralelos?page=1', { signal, bypassCache, onCacheHit: (d) => setParalelos(unwrapParalelos(d)) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
       ]);
 
       if (signal.aborted) return;
-      if (dataIns) setInscripciones(dataIns.data || []);
-      if (dataPar && !esEstudiante) setParalelos(dataPar || []);
+      if (dataIns) applyIns(dataIns);
+      if (dataPar && !esEstudiante) setParalelos(unwrapParalelos(dataPar));
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
       console.error(e);
@@ -137,11 +158,12 @@ export default function InscripcionesPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || (!puedeInscribir && !esEstudiante)) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarDatos(false, ctrl.signal);
     return () => ctrl.abort();
-  }, [esEstudiante, usuario.id_estudiante, usuario.email]);
+  }, [hidratado, autenticado, token, puedeInscribir, esEstudiante, usuario.id_estudiante, usuario.email, page, busqueda]);
 
   const handleFormalizarInscripcion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,35 +195,8 @@ export default function InscripcionesPage() {
     setPage(1);
   }, [busqueda]);
 
-  const inscripcionesFiltradas = useMemo(() => {
-    return inscripciones.filter((ins) => {
-      if (esEstudiante) {
-        if (usuario.id_estudiante && ins.id_estudiante) {
-          return Number(ins.id_estudiante) === Number(usuario.id_estudiante);
-        }
-        if (usuario.email && ins.estudiante?.email_estudiante) {
-          return ins.estudiante.email_estudiante.toLowerCase().trim() === usuario.email.toLowerCase().trim();
-        }
-        if (usuario.ci && ins.estudiante?.ci_estudiante) {
-          return ins.estudiante.ci_estudiante.trim().toLowerCase() === usuario.ci.trim().toLowerCase();
-        }
-        const nomEst = `${ins.estudiante?.nombre_estudiante || ''} ${ins.estudiante?.apellido_estudiante || ''}`.trim().toLowerCase();
-        return nomEst === usuario.nombre.trim().toLowerCase();
-      }
-      if (!busqueda.trim()) return true;
-      const q = busqueda.toLowerCase().trim();
-      const nom = `${ins.estudiante?.nombre_estudiante} ${ins.estudiante?.apellido_estudiante}`.toLowerCase();
-      const ci = ins.estudiante?.ci_estudiante?.toLowerCase() || '';
-      const par = ins.paralelo?.codigo_paralelo?.toLowerCase() || '';
-      return nom.includes(q) || ci.includes(q) || par.includes(q);
-    });
-  }, [inscripciones, esEstudiante, usuario, busqueda]);
-
-  const totalPages = Math.max(1, Math.ceil(inscripcionesFiltradas.length / pageSize));
-  const inscripcionesPaginadas = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return inscripcionesFiltradas.slice(start, start + pageSize);
-  }, [inscripcionesFiltradas, page, pageSize]);
+  const totalPages = Math.max(1, metaPagination.last_page);
+  const inscripcionesPaginadas = inscripciones;
 
   useEffect(() => {
     if (page > totalPages) {
@@ -241,7 +236,7 @@ export default function InscripcionesPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <ClipboardEdit className="w-3.5 h-3.5" />
             <span>SACA / Inscripciones</span>
           </div>
@@ -335,22 +330,22 @@ export default function InscripcionesPage() {
                           <div className="font-bold text-[var(--text-main)] truncate max-w-[190px] leading-tight">
                             {ins.estudiante?.nombre_estudiante} {ins.estudiante?.apellido_estudiante}
                           </div>
-                          <span className="text-[10px] text-[var(--text-dim)] font-mono block leading-tight mt-0.5 truncate max-w-[190px]">
-                            CI: {ins.estudiante?.ci_estudiante} &bull; {ins.estudiante?.tipo_estudiante}
+                          <span className="text-xs text-[var(--text-dim)] font-mono block leading-tight mt-0.5 truncate max-w-[190px]">
+                            {ins.estudiante?.codigo_eie ? `Cód. EIE: ${ins.estudiante.codigo_eie}` : `CI: ${ins.estudiante?.ci_estudiante || 'N/A'}`} &bull; {ins.estudiante?.tipo_estudiante || 'N/A'}
                           </span>
                         </td>
                         <td className="truncate max-w-[160px]">
                           <span className="font-mono font-bold text-[var(--text-main)] text-xs block leading-tight truncate">
                             {ins.paralelo?.codigo_paralelo}
                           </span>
-                          <div className="text-[10px] text-[var(--military-gold-primary)] font-bold leading-tight mt-0.5 truncate">
+                          <div className="text-xs text-[var(--military-gold-primary)] font-bold leading-tight mt-0.5 truncate">
                             {ins.paralelo?.nivel?.programa?.idioma?.nombre_idioma}
                           </div>
                         </td>
-                        <td className="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">
+                        <td className="text-xs text-[var(--text-muted)] truncate max-w-[140px]">
                           {ins.paralelo?.nivel?.nombre_nivel}
                         </td>
-                        <td className="font-mono text-[var(--text-dim)] text-[11px] whitespace-nowrap">
+                        <td className="font-mono text-[var(--text-dim)] text-xs whitespace-nowrap">
                           {ins.fecha_inscripcion}
                         </td>
                         <td className="text-center whitespace-nowrap">
@@ -367,7 +362,7 @@ export default function InscripcionesPage() {
                     );
                   })
                 )}
-                {inscripcionesFiltradas.length === 0 && !loading && (
+                {inscripcionesPaginadas.length === 0 && !loading && (
                   <tr data-empty-row="true">
                     <td colSpan={7} className="p-8 text-center text-[var(--text-dim)]">
                       No se encontraron inscripciones registradas.
@@ -381,7 +376,7 @@ export default function InscripcionesPage() {
           <div className="tactical-pagination">
             <div className="flex items-center gap-2">
               <span className="font-bold text-[var(--military-gold-primary)]">MATRÍCULAS:</span>
-              <span>{inscripcionesFiltradas.length} REGISTRADAS</span>
+              <span>{metaPagination.total} REGISTRADAS</span>
             </div>
 
             <div className="flex items-center gap-1">
@@ -446,7 +441,7 @@ export default function InscripcionesPage() {
                   <h3 className="font-bold text-xs text-[var(--text-main)] truncate leading-tight">
                     {inscripcionSeleccionada.estudiante?.nombre_estudiante} {inscripcionSeleccionada.estudiante?.apellido_estudiante}
                   </h3>
-                  <div className="text-[10px] text-[var(--text-dim)] font-mono mt-0.5">
+                  <div className="text-xs text-[var(--text-dim)] font-mono mt-0.5">
                     CI: {inscripcionSeleccionada.estudiante?.ci_estudiante} &bull; {inscripcionSeleccionada.estudiante?.tipo_estudiante}
                   </div>
                 </div>
@@ -454,7 +449,7 @@ export default function InscripcionesPage() {
 
               <div className="flex flex-col gap-2 flex-1">
                 <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] space-y-1">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
                     Paralelo Asignado
                   </div>
                   <div className="text-sm font-bold text-[var(--military-gold-primary)] font-mono">
@@ -463,13 +458,13 @@ export default function InscripcionesPage() {
                   <div className="text-xs text-[var(--text-main)] font-semibold">
                     {inscripcionSeleccionada.paralelo?.nivel?.programa?.idioma?.nombre_idioma}
                   </div>
-                  <div className="text-[10px] text-[var(--text-dim)]">
+                  <div className="text-xs text-[var(--text-dim)]">
                     {inscripcionSeleccionada.paralelo?.nivel?.nombre_nivel} ({inscripcionSeleccionada.paralelo?.nivel?.programa?.nombre_programa})
                   </div>
                 </div>
 
                 <div className="flex-1 flex flex-col gap-1.5 min-h-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
                     Avance de Libros (Malla)
                   </div>
                   <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
@@ -569,7 +564,7 @@ export default function InscripcionesPage() {
                       <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
                       Sin estudiantes pendientes para este idioma
                     </p>
-                    <p className="text-[11px] text-amber-200/80">
+                    <p className="text-xs text-amber-200/80">
                       No existen estudiantes registrados que falten por asignar a este idioma. Todos los alumnos ya tienen un aula activa en este idioma o debe registrar nuevos estudiantes.
                     </p>
                   </div>
@@ -590,7 +585,7 @@ export default function InscripcionesPage() {
                 )}
               </div>
 
-              <div className="p-3 bg-neutral-950 border border-neutral-800 rounded-lg text-neutral-400 text-[11px] space-y-1">
+              <div className="p-3 bg-neutral-950 border border-neutral-800 rounded-lg text-neutral-400 text-xs space-y-1">
                 <p className="font-semibold text-white">Nota de Control Curricular:</p>
                 <p>Al matricular, el sistema valida que el alumno no tenga paralelo activo en el idioma y genera automáticamente el avance curricular libro a libro en estado inicial &lsquo;En curso&rsquo;.</p>
               </div>

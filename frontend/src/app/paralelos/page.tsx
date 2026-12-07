@@ -23,21 +23,23 @@ import {
   Printer,
 } from 'lucide-react';
 import { useAuthRole } from '@/context/SesionContext';
-import { useDynamicPagination } from '@/hooks/useDynamicPagination';
 import { swrFetchJson, getCachedData, invalidateCache } from '@/utils/swrCache';
 import { TableSkeletonRows } from '@/components/workspace/VistaDividida';
 import { ConfirmBajaModal } from '@/components/workspace/ModalConfirmarBaja';
 import InstitutionalReportModal from '@/components/workspace/ModalReporte';
 
 export default function ParalelosPage() {
-  const { rolActivo, esJefeAcademico, esDocente, esAdmin, usuario } = useAuthRole();
+  const { rolActivo, esJefeAcademico, esDocente, esAdmin, esSecretaria, hidratado, autenticado, token, usuario } = useAuthRole();
+  const puedeVerParalelos = esJefeAcademico || esAdmin || esSecretaria || esDocente;
   const puedeCrear = esJefeAcademico || esAdmin;
   const puedeAsignar = esJefeAcademico || esAdmin;
 
-  const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 56, minItems: 4, maxItems: 25 });
+  const pageSize = 10;
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [paralelos, setParalelos] = useState<any[]>([]);
+  const [metaPagination, setMetaPagination] = useState({ total: 0, last_page: 1, from: 0, to: 0 });
   const [docentes, setDocentes] = useState<any[]>([]);
   const [estudiantes, setEstudiantes] = useState<any[]>([]);
   const [aulas, setAulas] = useState<any[]>([]);
@@ -81,6 +83,10 @@ export default function ParalelosPage() {
   };
 
   const cargarDatos = async (bypassCache = false, externalSignal?: AbortSignal) => {
+    if (!hidratado || !autenticado || !token || !puedeVerParalelos) {
+      setLoading(false);
+      return;
+    }
     let signal = externalSignal;
     if (!signal) {
       if (activeAbortRef.current) activeAbortRef.current.abort();
@@ -89,21 +95,31 @@ export default function ParalelosPage() {
       signal = ctrl.signal;
     }
 
+    const paramsPar = new URLSearchParams({ page: String(page) });
+    if (busqueda.trim()) paramsPar.set('q', busqueda.trim());
     const idDocenteParam = usuario.id_docente || (esDocente ? 1 : null);
-    const urlParalelos = esDocente && idDocenteParam
-      ? `/api/v1/paralelos?id_docente=${idDocenteParam}&email_docente=${encodeURIComponent(usuario.email || '')}`
-      : '/api/v1/paralelos';
+    if (esDocente && idDocenteParam) {
+      paramsPar.set('id_docente', String(idDocenteParam));
+      if (usuario.email) paramsPar.set('email_docente', usuario.email);
+    }
+    const urlParalelos = `/api/v1/paralelos?${paramsPar.toString()}`;
 
-    const applyParalelos = (rawList: any) => {
-      let lista = Array.isArray(rawList) ? rawList : (rawList?.data || []);
+    const applyParalelos = (rawRes: any) => {
+      let lista = Array.isArray(rawRes) ? rawRes : (rawRes?.data || []);
       if (esDocente) {
         const docId = usuario.id_docente || 1;
         lista = lista.filter((p: any) => Number(p.id_docente_actual) === Number(docId));
       }
       setParalelos(lista);
+      setMetaPagination({
+        total: Number(rawRes?.meta?.total ?? lista.length),
+        last_page: Math.max(1, Number(rawRes?.meta?.last_page ?? 1)),
+        from: Number(rawRes?.meta?.from ?? (lista.length > 0 ? 1 : 0)),
+        to: Number(rawRes?.meta?.to ?? lista.length),
+      });
     };
 
-    const cachedPar = !bypassCache ? getCachedData<any[]>(urlParalelos) : null;
+    const cachedPar = !bypassCache ? getCachedData<any>(urlParalelos) : null;
     if (cachedPar) {
       applyParalelos(cachedPar.data);
       setLoading(false);
@@ -113,17 +129,25 @@ export default function ParalelosPage() {
 
     try {
       const [resPar, resDoc, resEst, resCat, resProg] = await Promise.all([
-        swrFetchJson<any[]>(urlParalelos, { signal, bypassCache, onCacheHit: applyParalelos }),
-        swrFetchJson<any[]>('/api/v1/docentes', { signal, bypassCache, onCacheHit: (d) => setDocentes(d || []) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>('/api/v1/estudiantes?per_page=500', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any>('/api/v1/catalogos', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
-        swrFetchJson<any[]>('/api/v1/estructura/programas', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }),
+        swrFetchJson<any>(urlParalelos, { signal, bypassCache, onCacheHit: applyParalelos }),
+        puedeAsignar
+          ? swrFetchJson<any>('/api/v1/docentes?page=1', { signal, bypassCache, onCacheHit: (d) => setDocentes(Array.isArray(d) ? d : (d?.data || [])) }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        puedeAsignar
+          ? swrFetchJson<any>('/api/v1/estudiantes?page=1', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        puedeCrear
+          ? swrFetchJson<any>('/api/v1/catalogos', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
+        puedeCrear
+          ? swrFetchJson<any[]>('/api/v1/estructura/programas', { signal, bypassCache }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; })
+          : Promise.resolve(null),
       ]);
 
       if (signal.aborted) return;
 
       applyParalelos(resPar);
-      if (resDoc) setDocentes(resDoc || []);
+      if (resDoc) setDocentes(Array.isArray(resDoc) ? resDoc : (resDoc?.data || []));
       if (resEst) {
         setEstudiantes(Array.isArray(resEst) ? resEst : (resEst.data || []));
       }
@@ -160,11 +184,12 @@ export default function ParalelosPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerParalelos) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarDatos(false, ctrl.signal);
     return () => ctrl.abort();
-  }, [esDocente, usuario.id_docente, usuario.email, rolActivo]);
+  }, [hidratado, autenticado, token, puedeVerParalelos, esDocente, usuario.id_docente, usuario.email, rolActivo, page, busqueda]);
 
   const handleAperturarParalelo = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,54 +385,8 @@ export default function ParalelosPage() {
     setPage(1);
   }, [busqueda]);
 
-  const paralelosVisibles = useMemo(() => {
-    return paralelos.filter((p) => {
-      const docenteStr = typeof p.docente_actual === 'string'
-        ? p.docente_actual
-        : (p.docente_actual?.nombre_docente ? `${p.docente_actual.nombre_docente} ${p.docente_actual.apellido_docente}` : '');
-      const aulaStr = typeof p.aula === 'string' ? p.aula : (p.aula?.nombre_aula || '');
-      const idiomaStr = typeof p.idioma === 'string' ? p.idioma : (p.nivel?.programa?.idioma?.nombre_idioma || '');
-      const programaStr = typeof p.programa === 'string' ? p.programa : (p.nivel?.programa?.nombre_programa || '');
-      const nivelStr = typeof p.nivel === 'string' ? p.nivel : (p.nivel?.nombre_nivel || '');
-
-      if (esDocente) {
-
-        const idDoc = usuario.id_docente || 1;
-        const coincideId = p.id_docente_actual === idDoc;
-        const docenteNombreRef = (usuario.nombre || 'Fernando Ríos').toLowerCase();
-        const coincideNombre = docenteStr.toLowerCase().includes(docenteNombreRef) ||
-          (docenteNombreRef.includes('fernando') && docenteStr.toLowerCase().includes('fernando'));
-
-        if (!coincideId && !coincideNombre) {
-          return false;
-        }
-
-        if (!busqueda.trim()) return true;
-        const q = busqueda.toLowerCase().trim();
-        return (
-          p.codigo_paralelo?.toLowerCase().includes(q) ||
-          idiomaStr.toLowerCase().includes(q) ||
-          aulaStr.toLowerCase().includes(q)
-        );
-      }
-      if (!busqueda.trim()) return true;
-      const q = busqueda.toLowerCase().trim();
-      return (
-        p.codigo_paralelo?.toLowerCase().includes(q) ||
-        idiomaStr.toLowerCase().includes(q) ||
-        programaStr.toLowerCase().includes(q) ||
-        nivelStr.toLowerCase().includes(q) ||
-        aulaStr.toLowerCase().includes(q) ||
-        docenteStr.toLowerCase().includes(q)
-      );
-    });
-  }, [paralelos, esDocente, usuario.nombre, busqueda]);
-
-  const totalPages = Math.max(1, Math.ceil(paralelosVisibles.length / pageSize));
-  const paralelosPaginados = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return paralelosVisibles.slice(start, start + pageSize);
-  }, [paralelosVisibles, page, pageSize]);
+  const totalPages = Math.max(1, metaPagination.last_page);
+  const paralelosPaginados = paralelos;
 
   useEffect(() => {
     if (page > totalPages) {
@@ -415,7 +394,7 @@ export default function ParalelosPage() {
     }
   }, [page, totalPages]);
 
-  if (!puedeCrear && !esDocente) {
+  if (!puedeVerParalelos) {
     return (
       <div className="max-w-4xl mx-auto p-8">
         <div className="bg-red-950/40 border border-red-500/40 rounded-xl p-8 text-center space-y-4">
@@ -452,7 +431,7 @@ export default function ParalelosPage() {
           />
         </div>
         <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-          {paralelosVisibles.length === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, paralelosVisibles.length)} / {paralelosVisibles.length}
+          {metaPagination.from}–{metaPagination.to} / {metaPagination.total}
         </span>
         <div style={{ flex: 1 }} />
         <button
@@ -467,7 +446,7 @@ export default function ParalelosPage() {
         <button
           type="button"
           onClick={() => setModalReporte(true)}
-          disabled={paralelosVisibles.length === 0}
+          disabled={paralelosPaginados.length === 0}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[3px] border transition cursor-pointer disabled:opacity-50"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-fine)', color: 'var(--military-gold-primary)' }}
           title="Exportar Reporte de Paralelos y Cupos PDF"
@@ -540,19 +519,19 @@ export default function ParalelosPage() {
                           color: isSelected ? '#fff' : undefined,
                         }}
                       >
-                        <td className="whitespace-nowrap"><span className="font-mono font-bold text-sky-400 text-[11px]">{p.codigo_paralelo}</span></td>
+                        <td className="whitespace-nowrap"><span className="font-mono font-bold text-sky-400 text-xs">{p.codigo_paralelo}</span></td>
                         <td>
-                          <div className="font-semibold text-[11px] truncate max-w-[160px] leading-tight" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreIdioma}</div>
-                          <div className="text-[10px] truncate max-w-[160px] leading-tight mt-0.5" style={{ color: isSelected ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>{nombreNivel}</div>
+                          <div className="font-semibold text-xs truncate max-w-[160px] leading-tight" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreIdioma}</div>
+                          <div className="text-xs truncate max-w-[160px] leading-tight mt-0.5" style={{ color: isSelected ? 'rgba(255,255,255,0.7)' : 'var(--text-muted)' }}>{nombreNivel}</div>
                         </td>
-                        <td className="text-[11px] truncate max-w-[170px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreDocente !== '—' ? nombreDocente : <span style={{ color: '#f59e0b' }}>Sin asignar</span>}</td>
-                        <td className="text-[11px] font-mono whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{nombreAula}</td>
-                        <td className="text-center font-mono text-[11px] whitespace-nowrap">
+                        <td className="text-xs truncate max-w-[170px]" style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{nombreDocente !== '—' ? nombreDocente : <span style={{ color: '#f59e0b' }}>Sin asignar</span>}</td>
+                        <td className="text-xs font-mono whitespace-nowrap" style={{ color: isSelected ? '#fff' : 'var(--text-muted)' }}>{nombreAula}</td>
+                        <td className="text-center font-mono text-xs whitespace-nowrap">
                           <span style={{ color: isSelected ? '#fff' : 'var(--text-main)' }}>{inscritos}</span>
                           <span style={{ color: isSelected ? 'rgba(255,255,255,0.6)' : 'var(--text-muted)' }}>/{capMax}</span>
                         </td>
                         <td className="whitespace-nowrap">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
+                          <span className={`text-xs font-bold px-1.5 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                             {estadoTexto}
                           </span>
                         </td>
@@ -566,7 +545,7 @@ export default function ParalelosPage() {
 
           <div className="tactical-pagination">
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-              Pág. {page} / {totalPages} &bull; {paralelosVisibles.length} registros
+              Pág. {page} / {totalPages} &bull; {metaPagination.total} registros
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -584,7 +563,7 @@ export default function ParalelosPage() {
                   <button
                     key={pg}
                     onClick={() => setPage(pg)}
-                    className="w-6 h-6 rounded-[2px] text-[10px] font-mono font-bold transition"
+                    className="w-6 h-6 rounded-[2px] text-xs font-mono font-bold transition"
                     style={{
                       background: pg === page ? 'var(--color-primary)' : 'var(--bg-surface)',
                       color: pg === page ? '#fff' : 'var(--text-main)',
@@ -629,7 +608,7 @@ export default function ParalelosPage() {
 
                 <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border-fine)' }}>
                   <span className="font-mono font-black text-lg text-sky-400">{p.codigo_paralelo}</span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-[2px] ${estadoTexto === 'Abierto' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-700/40 text-neutral-400'}`}>
                     {estadoTexto}
                   </span>
                 </div>
@@ -647,7 +626,7 @@ export default function ParalelosPage() {
                   ].map((s) => (
                     <div key={s.label} className="p-2 rounded-[2px] text-center border" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-fine)' }}>
                       <p className="font-black font-mono text-base" style={{ color: s.col }}>{s.val}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{s.label}</p>
                     </div>
                   ))}
                 </div>
@@ -655,28 +634,28 @@ export default function ParalelosPage() {
                   <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--border-fine)' }}>
                     <div className="h-full rounded-full" style={{ width: `${porcentaje}%`, background: porcentaje >= 90 ? '#ef4444' : porcentaje >= 70 ? '#f59e0b' : '#10b981' }} />
                   </div>
-                  <p className="text-[10px] text-right font-mono" style={{ color: 'var(--text-muted)' }}>{porcentaje}% cubierto</p>
+                  <p className="text-xs text-right font-mono" style={{ color: 'var(--text-muted)' }}>{porcentaje}% cubierto</p>
                 </div>
 
                 <div className="space-y-1.5 text-xs border-t pt-2" style={{ borderColor: 'var(--border-fine)' }}>
                   <div className="flex items-start gap-2">
                     <GraduationCap className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${sinDocente ? 'text-amber-400' : 'text-emerald-400'}`} />
                     <div>
-                      <span className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Docente</span>
+                      <span className="text-xs uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Docente</span>
                       <p className={`font-semibold ${sinDocente ? 'text-amber-400' : ''}`} style={!sinDocente ? { color: 'var(--text-main)' } : {}}>{nombreDocente}</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <DoorOpen className="w-3.5 h-3.5 mt-0.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
                     <div>
-                      <span className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Aula</span>
+                      <span className="text-xs uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Aula</span>
                       <p className="font-semibold font-mono" style={{ color: 'var(--text-main)' }}>{nombreAula}</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
                     <Clock className="w-3.5 h-3.5 mt-0.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
                     <div>
-                      <span className="text-[10px] uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Horario</span>
+                      <span className="text-xs uppercase font-bold" style={{ color: 'var(--text-muted)' }}>Horario</span>
                       <p className="font-semibold font-mono" style={{ color: 'var(--text-main)' }}>{horarioTexto}</p>
                     </div>
                   </div>
@@ -701,7 +680,7 @@ export default function ParalelosPage() {
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => setModalBajaParalelo({ id: p.id_paralelo, codigo: p.codigo_paralelo, estado: p.estado || 'Abierto' })}
-                        className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] transition ${p.estado === 'Inactivo' ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30' : 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30'}`}
+                        className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold rounded-[2px] transition ${p.estado === 'Inactivo' ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30' : 'bg-amber-500/20 dark:bg-amber-500/15 text-amber-400 hover:bg-amber-500/30'}`}
                       >
                         <ShieldAlert className="w-3 h-3" />
                         {p.estado === 'Inactivo' ? 'Reactivar' : 'Dar Baja'}
@@ -709,7 +688,7 @@ export default function ParalelosPage() {
                       {p.estado === 'Inactivo' && (
                         <button
                           onClick={() => setModalEliminarParalelo({ id: p.id_paralelo, codigo: p.codigo_paralelo })}
-                          className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-semibold rounded-[2px] bg-red-950/60 text-red-300 hover:bg-red-900 border border-red-800/40 transition"
+                          className="flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold rounded-[2px] bg-red-950/60 text-red-300 hover:bg-red-900 border border-red-800/40 transition"
                         >
                           <Trash2 className="w-3 h-3" /> Eliminar
                         </button>
@@ -724,7 +703,7 @@ export default function ParalelosPage() {
               <Layers className="w-10 h-10 opacity-20" />
               <div>
                 <p className="text-xs font-semibold" style={{ color: 'var(--text-main)' }}>Selecciona un paralelo</p>
-                <p className="text-[11px] mt-1">Haz clic en una fila de la tabla para ver el dossier completo y las acciones disponibles.</p>
+                <p className="text-xs mt-1">Haz clic en una fila de la tabla para ver el dossier completo y las acciones disponibles.</p>
               </div>
             </div>
           )}
@@ -884,7 +863,7 @@ export default function ParalelosPage() {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-neutral-300 block">Docente de {modalDocente.paralelo.idioma || 'Especialidad'}</label>
-                  <span className="text-[11px] text-sky-400 font-semibold">{docentesParaAsignar.length} docente(s) habilitado(s)</span>
+                  <span className="text-xs text-sky-400 font-semibold">{docentesParaAsignar.length} docente(s) habilitado(s)</span>
                 </div>
                 <select
                   value={idDocenteSeleccionado}
@@ -947,7 +926,7 @@ export default function ParalelosPage() {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-neutral-300 block">Estudiante ({modalEstudiante.paralelo.idioma || 'Idioma'})</label>
-                  <span className="text-[11px] text-emerald-400 font-semibold">{estudiantesParaAsignar.length} pendiente(s)</span>
+                  <span className="text-xs text-emerald-400 font-semibold">{estudiantesParaAsignar.length} pendiente(s)</span>
                 </div>
                 <select
                   value={idEstudianteSeleccionado}
@@ -971,7 +950,7 @@ export default function ParalelosPage() {
                     No hay más estudiantes registrados de {modalEstudiante.paralelo.idioma} pendientes de inscripción a este paralelo.
                   </p>
                 ) : (
-                  <p className="text-neutral-400 text-[11px] mt-1">
+                  <p className="text-neutral-400 text-xs mt-1">
                     Filtrado por idioma: Solo se muestran los estudiantes registrados en {modalEstudiante.paralelo.idioma} que aún no pertenecen a este paralelo.
                   </p>
                 )}
@@ -1030,15 +1009,15 @@ export default function ParalelosPage() {
         usuarioEmisor={usuario?.nombre || rolActivo}
         csvFilename={`paralelos_cupos_${new Date().toISOString().slice(0, 10)}.csv`}
         resumen={[
-          { label: 'Paralelos Listados', valor: paralelosVisibles.length },
+          { label: 'Paralelos Listados', valor: metaPagination.total },
           {
             label: 'Total Inscritos',
-            valor: paralelosVisibles.reduce((acc, p) => acc + Number(p.inscritos_activos ?? p.inscritos ?? 0), 0),
+            valor: paralelosPaginados.reduce((acc, p) => acc + Number(p.inscritos_activos ?? p.inscritos ?? 0), 0),
             highlight: 'emerald',
           },
           {
             label: 'Con Docente Asignado',
-            valor: paralelosVisibles.filter((p) => Boolean(p.docente_actual)).length,
+            valor: paralelosPaginados.filter((p) => Boolean(p.docente_actual)).length,
             highlight: 'amber',
           },
         ]}
@@ -1096,7 +1075,7 @@ export default function ParalelosPage() {
             render: (r) => <span className="font-bold text-emerald-700">{r.estado_paralelo || 'Abierto'}</span>,
           },
         ]}
-        rows={paralelosVisibles}
+        rows={paralelosPaginados}
       />
     </div>
   );

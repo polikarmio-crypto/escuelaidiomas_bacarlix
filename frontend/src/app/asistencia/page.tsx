@@ -38,7 +38,8 @@ interface EstudianteAsistencia {
 }
 
 export default function AsistenciaPage() {
-  const { rolActivo, esDocente, esJefeAcademico, esAdmin, rolConfig, usuario } = useAuthRole();
+  const { rolActivo, esDocente, esJefeAcademico, esAdmin, esSecretaria, hidratado, autenticado, token, rolConfig, usuario } = useAuthRole();
+  const puedeVerAsistencia = esDocente || esJefeAcademico || esAdmin || esSecretaria;
   const puedeRegistrar = esDocente || esJefeAcademico || esAdmin;
 
   const { pageSize, containerRef } = useDynamicPagination({ rowHeight: 60, minItems: 4, maxItems: 25 });
@@ -138,18 +139,19 @@ export default function AsistenciaPage() {
   };
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerAsistencia) return;
     const ctrl = new AbortController();
     cargarParalelos(ctrl.signal);
     return () => ctrl.abort();
-  }, [esDocente, usuario.id_docente, usuario.email, rolActivo]);
+  }, [hidratado, autenticado, token, puedeVerAsistencia, esDocente, usuario.id_docente, usuario.email, rolActivo]);
 
   useEffect(() => {
-    if (!idParaleloSeleccionado) return;
+    if (!hidratado || !autenticado || !token || !puedeVerAsistencia || !idParaleloSeleccionado) return;
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
     cargarAsistencia(false, ctrl.signal);
     return () => ctrl.abort();
-  }, [idParaleloSeleccionado, fechaSeleccionada]);
+  }, [hidratado, autenticado, token, puedeVerAsistencia, idParaleloSeleccionado, fechaSeleccionada]);
 
   useEffect(() => {
     setPage(1);
@@ -261,7 +263,7 @@ export default function AsistenciaPage() {
 
       <div className="strip-utility-bar">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <UserCheck className="w-3.5 h-3.5" />
             <span>SACA / Asistencia</span>
           </div>
@@ -269,7 +271,7 @@ export default function AsistenciaPage() {
           <div className="h-4 w-[1px] bg-[var(--border-fine)] shrink-0" />
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden sm:inline">Curso:</span>
+            <span className="text-xs font-bold text-[var(--text-dim)] uppercase hidden sm:inline">Curso:</span>
             <select
               value={idParaleloSeleccionado}
               onChange={(e) => setIdParaleloSeleccionado(e.target.value)}
@@ -288,7 +290,7 @@ export default function AsistenciaPage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-bold text-[var(--text-dim)] uppercase hidden md:inline">Fecha:</span>
+            <span className="text-xs font-bold text-[var(--text-dim)] uppercase hidden md:inline">Fecha:</span>
             <input
               type="date"
               value={fechaSeleccionada}
@@ -390,11 +392,11 @@ export default function AsistenciaPage() {
                         <td>
                           <div className="font-bold text-[var(--text-main)] truncate max-w-[200px] leading-tight">{est.nombre_completo}</div>
                           {est.grado_militar ? (
-                            <div className="text-[10px] text-[var(--military-gold-primary)] font-bold font-mono flex items-center gap-1 truncate max-w-[200px] leading-tight mt-0.5">
+                            <div className="text-xs text-[var(--military-gold-primary)] font-bold font-mono flex items-center gap-1 truncate max-w-[200px] leading-tight mt-0.5">
                               <Shield className="w-2.5 h-2.5 shrink-0" /> <span className="truncate">{est.grado_militar}</span>
                             </div>
                           ) : (
-                            <span className="text-[10px] text-[var(--text-dim)] font-mono block leading-tight mt-0.5">CIVIL</span>
+                            <span className="text-xs text-[var(--text-dim)] font-mono block leading-tight mt-0.5">CIVIL</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap">
@@ -502,7 +504,7 @@ export default function AsistenciaPage() {
                 <span className="hidden sm:inline">Anterior</span>
               </button>
 
-              <span className="px-2.5 py-0.5 bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[11px] font-mono font-bold text-[var(--military-gold-primary)] tabular-nums">
+              <span className="px-2.5 py-0.5 bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-xs font-mono font-bold text-[var(--military-gold-primary)] tabular-nums">
                 {page} / {totalPages}
               </span>
 
@@ -525,20 +527,20 @@ export default function AsistenciaPage() {
 
             {infoParalelo && (
               <div className="bg-[var(--bg-surface-elevated)] p-2.5 rounded border border-[var(--border-fine)] space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-dim)] font-mono">
                   Datos de la Sesión
                 </div>
                 <div className="text-xs font-bold text-[var(--text-main)]">
                   {infoParalelo.docente}
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                <div className="text-xs text-[var(--text-muted)] font-mono">
                   Aula: {infoParalelo.aula} &bull; {infoParalelo.horario}
                 </div>
               </div>
             )}
 
             <div className="p-3 rounded border border-[var(--border-accent)] bg-[var(--military-gold-subtle)] text-center">
-              <div className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Asistencia General del Día</div>
+              <div className="text-xs uppercase font-bold text-[var(--text-muted)]">Asistencia General del Día</div>
               <div className="text-3xl font-mono font-black text-[var(--text-main)] my-1">
                 {porcentajeAsistencia}%
               </div>
@@ -553,34 +555,34 @@ export default function AsistenciaPage() {
             <div className="grid grid-cols-2 gap-1.5">
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
                 <div>
-                  <div className="text-[9px] uppercase font-bold text-emerald-600 dark:text-emerald-400">Presentes</div>
+                  <div className="text-xs uppercase font-bold text-emerald-600 dark:text-emerald-400">Presentes</div>
                   <div className="text-lg font-mono font-bold text-[var(--text-main)]">{conteoLocal.presentes}</div>
                 </div>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">P</span>
+                <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">P</span>
               </div>
 
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
                 <div>
-                  <div className="text-[9px] uppercase font-bold text-red-600 dark:text-red-400">Faltas</div>
+                  <div className="text-xs uppercase font-bold text-red-600 dark:text-red-400">Faltas</div>
                   <div className="text-lg font-mono font-bold text-[var(--text-main)]">{conteoLocal.faltas}</div>
                 </div>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-600 dark:text-red-400">F</span>
+                <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-red-500/20 text-red-600 dark:text-red-400">F</span>
               </div>
 
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
                 <div>
-                  <div className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400">Atrasos</div>
+                  <div className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400">Atrasos</div>
                   <div className="text-lg font-mono font-bold text-[var(--text-main)]">{conteoLocal.atrasos}</div>
                 </div>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400">A</span>
+                <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-amber-500/20 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400">A</span>
               </div>
 
               <div className="bg-[var(--bg-surface-elevated)] p-2 rounded border border-[var(--border-fine)] flex items-center justify-between">
                 <div>
-                  <div className="text-[9px] uppercase font-bold text-sky-600 dark:text-sky-400">Licencias</div>
+                  <div className="text-xs uppercase font-bold text-sky-600 dark:text-sky-400">Licencias</div>
                   <div className="text-lg font-mono font-bold text-[var(--text-main)]">{conteoLocal.licencias}</div>
                 </div>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-600 dark:text-sky-400">L</span>
+                <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-sky-500/20 text-sky-600 dark:text-sky-400">L</span>
               </div>
             </div>
 
@@ -647,7 +649,7 @@ export default function AsistenciaPage() {
                     <h3 className="text-xs font-semibold text-neutral-700 tracking-wide uppercase">
                       {reportePdf.institucion.subtitulo}
                     </h3>
-                    <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
+                    <p className="text-xs text-neutral-500 font-mono mt-0.5">
                       Acta Oficial N°: {reportePdf.institucion.codigo_reporte} &bull; Emisión: {reportePdf.institucion.fecha_emision}
                     </p>
                   </div>
@@ -675,7 +677,7 @@ export default function AsistenciaPage() {
 
               <div>
                 <table className="w-full text-left text-xs border border-neutral-300">
-                  <thead className="bg-neutral-200 text-neutral-800 font-bold uppercase text-[10px]">
+                  <thead className="bg-neutral-200 text-neutral-800 font-bold uppercase text-xs">
                     <tr>
                       <th className="p-2 border border-neutral-300 text-center">#</th>
                       <th className="p-2 border border-neutral-300">C.I.</th>
@@ -696,7 +698,7 @@ export default function AsistenciaPage() {
                         <td className="p-2 border border-neutral-300 font-mono">{alu.codigo}</td>
                         <td className="p-2 border border-neutral-300 font-medium">
                           {alu.estudiante}
-                          {alu.grado && <span className="block text-[10px] text-amber-700 dark:text-amber-300 font-semibold">{alu.grado}</span>}
+                          {alu.grado && <span className="block text-xs text-amber-700 dark:text-amber-300 font-semibold">{alu.grado}</span>}
                         </td>
                         <td className="p-2 border border-neutral-300 text-center">{alu.total_clases}</td>
                         <td className="p-2 border border-neutral-300 text-center font-bold text-emerald-700">{alu.presentes}</td>
@@ -706,7 +708,7 @@ export default function AsistenciaPage() {
                         <td className="p-2 border border-neutral-300 text-center font-bold">{alu.porcentaje_asistencia}%</td>
                         <td className="p-2 border border-neutral-300 text-center">
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                               alu.estado_asistencia_general === 'REGULAR'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : alu.estado_asistencia_general === 'OBSERVADO'
@@ -728,25 +730,25 @@ export default function AsistenciaPage() {
                   <div className="border-t border-neutral-800 pt-2 font-bold text-neutral-900">
                     {reportePdf.firmas.docente.nombre}
                   </div>
-                  <div className="text-[10px] text-neutral-600">{reportePdf.firmas.docente.cargo}</div>
+                  <div className="text-xs text-neutral-600">{reportePdf.firmas.docente.cargo}</div>
                 </div>
 
                 <div>
                   <div className="border-t border-neutral-800 pt-2 font-bold text-neutral-900">
                     {reportePdf.firmas.jefe_academico.nombre}
                   </div>
-                  <div className="text-[10px] text-neutral-600">{reportePdf.firmas.jefe_academico.cargo}</div>
+                  <div className="text-xs text-neutral-600">{reportePdf.firmas.jefe_academico.cargo}</div>
                 </div>
 
                 <div>
                   <div className="border-t border-neutral-800 pt-2 font-bold text-neutral-900">
                     {reportePdf.firmas.direccion.nombre}
                   </div>
-                  <div className="text-[10px] text-neutral-600">{reportePdf.firmas.direccion.cargo}</div>
+                  <div className="text-xs text-neutral-600">{reportePdf.firmas.direccion.cargo}</div>
                 </div>
               </div>
 
-              <div className="text-center text-[10px] text-neutral-400 border-t border-neutral-200 pt-2 italic">
+              <div className="text-center text-xs text-neutral-400 border-t border-neutral-200 pt-2 italic">
                 Documento de Control y Auditoría Académica &bull; Sistema Académico de Control y Aprendizaje (SACA)
               </div>
             </div>

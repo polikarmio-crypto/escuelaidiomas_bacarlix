@@ -243,13 +243,13 @@ export default function PreInscripcionDigital() {
                       <h4 className="text-sm font-bold text-[#111312] dark:text-white font-display uppercase">
                         Boleta Oficial de Pre-Inscripción
                       </h4>
-                      <span className="text-[10px] text-[#D97706] dark:text-[#F59E0B] font-mono">
+                      <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-mono">
                         CEDMIL • GESTIÓN ACADÉMICA II-2026
                       </span>
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-zinc-500 font-mono block">CÓDIGO OFICIAL</span>
+                    <span className="text-xs text-zinc-500 font-mono block">CÓDIGO OFICIAL</span>
                     <span className="text-base font-black font-mono text-[#D97706] dark:text-[#F59E0B]">
                       {comprobanteInscripcion.codigo}
                     </span>
@@ -258,27 +258,27 @@ export default function PreInscripcionDigital() {
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono">
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">Postulante</span>
+                    <span className="text-zinc-500 text-xs uppercase block">Postulante</span>
                     <strong className="text-[#111312] dark:text-white block truncate">{comprobanteInscripcion.nombre}</strong>
                   </div>
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">C.I. / Expedido</span>
+                    <span className="text-zinc-500 text-xs uppercase block">C.I. / Expedido</span>
                     <strong className="text-[#111312] dark:text-white block">{comprobanteInscripcion.ci}</strong>
                   </div>
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">Condición</span>
+                    <span className="text-zinc-500 text-xs uppercase block">Condición</span>
                     <strong className="text-[#D97706] dark:text-[#F59E0B] block">{comprobanteInscripcion.tipo}</strong>
                   </div>
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">Programa</span>
+                    <span className="text-zinc-500 text-xs uppercase block">Programa</span>
                     <strong className="text-[#1B3B2B] dark:text-emerald-400 block">{comprobanteInscripcion.idioma}</strong>
                   </div>
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">Sede Asignada</span>
+                    <span className="text-zinc-500 text-xs uppercase block">Sede Asignada</span>
                     <strong className="text-[#111312] dark:text-white block truncate">{comprobanteInscripcion.sede}</strong>
                   </div>
                   <div>
-                    <span className="text-zinc-500 text-[10px] uppercase block">Fecha Emisión</span>
+                    <span className="text-zinc-500 text-xs uppercase block">Fecha Emisión</span>
                     <strong className="text-zinc-700 dark:text-zinc-300 block">{comprobanteInscripcion.fecha}</strong>
                   </div>
                 </div>
@@ -303,7 +303,7 @@ export default function PreInscripcionDigital() {
 
                 <button
                   onClick={() => setComprobanteInscripcion(null)}
-                  className="px-4 py-2.5 text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white underline text-[11px]"
+                  className="px-4 py-2.5 text-zinc-600 dark:text-zinc-400 hover:text-black dark:hover:text-white underline text-xs"
                 >
                   Registrar otra postulación
                 </button>
@@ -352,7 +352,7 @@ export default function PreInscripcionDigital() {
               {formInscripcion.tipo_estudiante === 'Militar' && (
                 <div className="p-4 bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] grid grid-cols-1 sm:grid-cols-3 gap-3 animate-solemn-fade">
                   <div>
-                    <label className="text-[10px] font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
+                    <label className="text-xs font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
                       Grado Militar *
                     </label>
                     <input
@@ -369,11 +369,11 @@ export default function PreInscripcionDigital() {
                       className="w-full bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] px-3 py-2 text-xs text-[#111312] dark:text-white font-mono"
                     />
                     {erroresFormulario.grado_militar && (
-                      <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.grado_militar}</span>
+                      <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.grado_militar}</span>
                     )}
                   </div>
                   <div>
-                    <label className="text-[10px] font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
+                    <label className="text-xs font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
                       Unidad / Repartición *
                     </label>
                     <input
@@ -390,11 +390,11 @@ export default function PreInscripcionDigital() {
                       className="w-full bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] px-3 py-2 text-xs text-[#111312] dark:text-white font-mono"
                     />
                     {erroresFormulario.unidad_militar && (
-                      <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.unidad_militar}</span>
+                      <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.unidad_militar}</span>
                     )}
                   </div>
                   <div>
-                    <label className="text-[10px] font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
+                    <label className="text-xs font-mono uppercase text-zinc-600 dark:text-zinc-400 block mb-1">
                       Carnet Militar / Escalafón *
                     </label>
                     <input
@@ -411,7 +411,7 @@ export default function PreInscripcionDigital() {
                       className="w-full bg-white dark:bg-[#121614] border border-[#D4D4D0] dark:border-[#242B27] px-3 py-2 text-xs text-[#111312] dark:text-white font-mono"
                     />
                     {erroresFormulario.id_militar_estudiante && (
-                      <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.id_militar_estudiante}</span>
+                      <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.id_militar_estudiante}</span>
                     )}
                   </div>
                 </div>
@@ -419,7 +419,7 @@ export default function PreInscripcionDigital() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Nombres del Postulante *
                   </label>
                   <input
@@ -437,12 +437,12 @@ export default function PreInscripcionDigital() {
                     className="w-full bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] focus:border-[#D97706] dark:focus:border-[#F59E0B] px-3 py-2.5 text-xs text-[#111312] dark:text-white font-sans outline-none"
                   />
                   {erroresFormulario.nombre_estudiante && (
-                    <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.nombre_estudiante}</span>
+                    <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.nombre_estudiante}</span>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Apellidos Completos *
                   </label>
                   <input
@@ -460,12 +460,12 @@ export default function PreInscripcionDigital() {
                     className="w-full bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] focus:border-[#D97706] dark:focus:border-[#F59E0B] px-3 py-2.5 text-xs text-[#111312] dark:text-white font-sans outline-none"
                   />
                   {erroresFormulario.apellido_estudiante && (
-                    <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.apellido_estudiante}</span>
+                    <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.apellido_estudiante}</span>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Cédula de Identidad (6-10 dígitos) y Expedido *
                   </label>
                   <div className="flex gap-2 min-w-0 input-flex-row">
@@ -506,12 +506,12 @@ export default function PreInscripcionDigital() {
                     </select>
                   </div>
                   {erroresFormulario.ci_estudiante && (
-                    <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.ci_estudiante}</span>
+                    <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.ci_estudiante}</span>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     WhatsApp de Contacto (8 dígitos) *
                   </label>
                   <input
@@ -532,12 +532,12 @@ export default function PreInscripcionDigital() {
                     className="w-full bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] focus:border-[#D97706] dark:focus:border-[#F59E0B] px-3 py-2.5 text-xs text-[#111312] dark:text-white font-mono outline-none"
                   />
                   {erroresFormulario.telefono_estudiante && (
-                    <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.telefono_estudiante}</span>
+                    <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.telefono_estudiante}</span>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Correo Electrónico Personal *
                   </label>
                   <input
@@ -554,12 +554,12 @@ export default function PreInscripcionDigital() {
                     className="w-full bg-[#F4F3EF] dark:bg-[#0A0C0B] border border-[#D4D4D0] dark:border-[#242B27] focus:border-[#D97706] dark:focus:border-[#F59E0B] px-3 py-2.5 text-xs text-[#111312] dark:text-white font-sans outline-none"
                   />
                   {erroresFormulario.email_estudiante && (
-                    <span className="text-[10px] text-red-500 dark:text-red-400 font-mono">{erroresFormulario.email_estudiante}</span>
+                    <span className="text-xs text-red-500 dark:text-red-400 font-mono">{erroresFormulario.email_estudiante}</span>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Sede y Filial de Preferencia *
                   </label>
                   <select
@@ -582,7 +582,7 @@ export default function PreInscripcionDigital() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#D4D4D0] dark:border-[#242B27]">
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Idioma Seleccionado *
                   </label>
                   <select
@@ -603,7 +603,7 @@ export default function PreInscripcionDigital() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Nivel Inicial *
                   </label>
                   <select
@@ -621,7 +621,7 @@ export default function PreInscripcionDigital() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-mono uppercase text-[#111312] dark:text-zinc-300 block mb-1">
                     Turno y Horario de Preferencia *
                   </label>
                   <select
@@ -639,7 +639,7 @@ export default function PreInscripcionDigital() {
               </div>
 
               <div className="pt-4 border-t border-[#D4D4D0] dark:border-[#242B27] flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500 font-mono hidden sm:inline">
+                <span className="text-xs text-zinc-500 font-mono hidden sm:inline">
                   REQUISITO: Cédula de Identidad boliviana vigente.
                 </span>
                 <button

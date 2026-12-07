@@ -15,12 +15,13 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { useAuthRole, RolUsuario, ROLES_CONFIG } from '@/context/SesionContext';
+import { useAuthRole, RolUsuario, ROLES_CONFIG, normalizarRolFrontend } from '@/context/SesionContext';
 
 const EMAIL_PREFIX_TO_ROLE: Record<string, RolUsuario> = {
   admin: 'ADMIN',
   jef: 'JEFE_ACADEMICO',
   doc: 'DOCENTE',
+  sec: 'SECRETARIA',
   caj: 'CAJERO',
   alm: 'ALMACENERO',
   est: 'ESTUDIANTE',
@@ -132,102 +133,37 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-
-      try {
-        const resAuth = await fetch('/api/v1/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: emailTrim, password }),
-        });
-
-        if (resAuth.ok) {
-          const authData = await resAuth.json();
-          const u = authData.usuario;
-          const rolDetectado = (u.rol_usuario?.toUpperCase() || detectarRol(emailTrim)) as RolUsuario;
-
-          iniciarSesion({
-            id: u.id_usuario,
-            email: u.email_usuario || emailTrim,
-            nombre: u.nombre_usuario || ROLES_CONFIG[rolDetectado]?.nombrePorDefecto,
-            ci: u.ci || ROLES_CONFIG[rolDetectado]?.ciPorDefecto,
-            rol: rolDetectado,
-            id_estudiante: u.id_estudiante ?? (rolDetectado === 'ESTUDIANTE' ? 11 : null),
-            id_docente: u.id_docente ?? (rolDetectado === 'DOCENTE' ? 1 : null),
-            token: authData.token,
-          });
-
-          setPassword('');
-          router.push('/dashboard');
-          return;
-        } else if (resAuth.status === 401 || resAuth.status === 403) {
-          const errData = await resAuth.json();
-          setError(errData.error || 'Credenciales inválidas.');
-          setLoading(false);
-          return;
-        }
-      } catch (backendErr) {
-
-      }
-
-      const rol = detectarRol(emailTrim);
-      let nombreFinal = '';
-      let ciFinal = '';
-      let idEstFinal: number | null = rol === 'ESTUDIANTE' ? 11 : null;
-      let idDocFinal: number | null = rol === 'DOCENTE' ? 1 : null;
-
-      if (rol === 'ESTUDIANTE') {
-        try {
-          const res = await fetch(`/api/v1/estudiantes?email=${encodeURIComponent(emailTrim)}`);
-          if (res.ok) {
-            const data = await res.json();
-            const list = data.data || (Array.isArray(data) ? data : []);
-            const match = list.find((item: any) => item.email_estudiante?.toLowerCase() === emailTrim.toLowerCase()) || list[0];
-            if (match) {
-              idEstFinal = match.id_estudiante;
-              nombreFinal = match.nombre_completo || `${match.nombre_estudiante} ${match.apellido_estudiante}`;
-              ciFinal = match.ci_estudiante || '';
-            }
-          }
-        } catch (e) {}
-        if (!nombreFinal) {
-          nombreFinal = ROLES_CONFIG.ESTUDIANTE.nombrePorDefecto;
-          ciFinal = ROLES_CONFIG.ESTUDIANTE.ciPorDefecto;
-        }
-      } else if (rol === 'DOCENTE') {
-        try {
-          const res = await fetch('/api/v1/docentes');
-          if (res.ok) {
-            const list = await res.json();
-            const match = list.find((d: any) =>
-              (d.email || d.email_docente || '').toLowerCase() === emailTrim.toLowerCase() ||
-              d.nombre_completo?.toLowerCase().includes('fernando')
-            );
-            if (match) {
-              idDocFinal = match.id_docente;
-              nombreFinal = match.nombre_completo;
-              ciFinal = match.ci_docente || '';
-            }
-          }
-        } catch (e) {}
-        if (!nombreFinal) {
-          nombreFinal = ROLES_CONFIG.DOCENTE.nombrePorDefecto;
-          ciFinal = ROLES_CONFIG.DOCENTE.ciPorDefecto;
-        }
-      }
-
-      iniciarSesion({
-        email: emailTrim,
-        nombre: nombreFinal || ROLES_CONFIG[rol].nombrePorDefecto,
-        ci: ciFinal || ROLES_CONFIG[rol].ciPorDefecto,
-        rol,
-        id_estudiante: idEstFinal,
-        id_docente: idDocFinal,
+      const resAuth = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ email: emailTrim, password }),
       });
 
-      setPassword('');
-      router.push('/dashboard');
+      const authData = await resAuth.json().catch(() => ({}));
+      if (resAuth.ok && authData?.token && authData?.usuario) {
+        const u = authData.usuario;
+        const rolDetectado = normalizarRolFrontend(u.rol_usuario || detectarRol(emailTrim));
+
+        iniciarSesion({
+          id: u.id_usuario,
+          email: u.email_usuario || emailTrim,
+          nombre: u.nombre_usuario || ROLES_CONFIG[rolDetectado]?.nombrePorDefecto,
+          ci: u.ci || ROLES_CONFIG[rolDetectado]?.ciPorDefecto,
+          rol: rolDetectado,
+          id_estudiante: u.id_estudiante ?? null,
+          id_docente: u.id_docente ?? null,
+          token: authData.token,
+        });
+
+        setPassword('');
+        router.push('/dashboard');
+        return;
+      }
+
+      setError(authData?.error || 'Credenciales inválidas. Verifique su correo institucional y contraseña.');
+      setLoading(false);
     } catch (err) {
-      setError('Error al procesar el inicio de sesión.');
+      setError('Error al conectar con el servidor de autenticación.');
       setLoading(false);
     }
   };

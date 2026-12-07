@@ -127,7 +127,7 @@ export default function InstitutionalReportModal({
               <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
                 Previsualización de Documento Institucional
               </h3>
-              <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
                 {title} · {rows.length} registro{rows.length === 1 ? '' : 's'}
               </p>
             </div>
@@ -180,7 +180,7 @@ export default function InstitutionalReportModal({
                 className="w-14 h-14 object-contain shrink-0"
               />
               <div>
-                <p className="text-[10px] font-bold tracking-[0.16em] text-zinc-600 uppercase">
+                <p className="text-xs font-bold tracking-[0.16em] text-zinc-600 uppercase">
                   COMANDO DE INSTITUTOS MILITARES · CEDMIL · SACA
                 </p>
                 <h2 className="text-base font-extrabold tracking-wider text-zinc-950 uppercase">
@@ -190,12 +190,12 @@ export default function InstitutionalReportModal({
                   {title}
                 </h3>
                 {subtitle && (
-                  <p className="text-[11px] text-zinc-600 font-medium mt-0.5">{subtitle}</p>
+                  <p className="text-xs text-zinc-600 font-medium mt-0.5">{subtitle}</p>
                 )}
               </div>
             </div>
 
-            <div className="text-right text-[11px] font-mono text-zinc-800 bg-zinc-50 border border-zinc-300 rounded px-3 py-2 shrink-0">
+            <div className="text-right text-xs font-mono text-zinc-800 bg-zinc-50 border border-zinc-300 rounded px-3 py-2 shrink-0">
               {codigoDoc && (
                 <div>
                   <span className="font-bold text-zinc-950">DOC:</span> {codigoDoc}
@@ -221,7 +221,7 @@ export default function InstitutionalReportModal({
             >
               {resumen.map((item, i) => (
                 <div key={i} className="border-r last:border-r-0 border-zinc-300 pr-2">
-                  <span className="font-bold text-zinc-600 uppercase text-[10px] block">
+                  <span className="font-bold text-zinc-600 uppercase text-xs block">
                     {item.label}
                   </span>
                   <span className={`font-extrabold text-sm ${highlightClasses(item.highlight)}`}>
@@ -239,8 +239,8 @@ export default function InstitutionalReportModal({
             </div>
           ) : columns.length > 0 ? (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px] border-collapse border border-zinc-300">
-                <thead className="bg-zinc-200 text-zinc-950 font-bold uppercase text-[10px]">
+              <table className="w-full text-left text-xs border-collapse border border-zinc-300">
+                <thead className="bg-zinc-200 text-zinc-950 font-bold uppercase text-xs">
                   <tr>
                     {columns.map((col) => (
                       <th
@@ -299,12 +299,12 @@ export default function InstitutionalReportModal({
                 <div className="border-t border-zinc-800 pt-1.5 font-bold text-zinc-950">
                   {firma.nombre}
                 </div>
-                <div className="text-[10px] text-zinc-600">{firma.cargo}</div>
+                <div className="text-xs text-zinc-600">{firma.cargo}</div>
               </div>
             ))}
           </div>
 
-          <div className="text-center text-[10px] text-zinc-600 border-t border-zinc-300 pt-2 italic">
+          <div className="text-center text-xs text-zinc-600 border-t border-zinc-300 pt-2 italic">
             Documento Oficial de Control Académico y Administrativo · Sistema SACA - Escuela de Idiomas del Ejército de Bolivia
           </div>
         </div>

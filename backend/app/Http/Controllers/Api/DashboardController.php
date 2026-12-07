@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RoleMiddleware;
 use App\Models\AlmacenLibro;
 use App\Models\AsignacionDocenteParalelo;
 use App\Models\Asistencia;
@@ -30,35 +31,21 @@ class DashboardController extends Controller
     private function resolveRol(Request $request): string
     {
         $authUser = $request->user();
-        $rolRaw = $authUser?->rol_usuario ?? $authUser?->rol ?? $request->get('rol', 'ESTUDIANTE');
-        $key = strtoupper(str_replace([' ', '-'], '_', trim((string) $rolRaw)));
-
-        $map = [
-            'ADMIN'          => 'ADMIN',
-            'JEFE_ACADEMICO' => 'JEFE_ACADEMICO',
-            'JEFEACADEMICO'  => 'JEFE_ACADEMICO',
-            'DOCENTE'        => 'DOCENTE',
-            'CAJERO'         => 'CAJERO',
-            'ALMACENERO'     => 'ALMACENERO',
-            'ESTUDIANTE'     => 'ESTUDIANTE',
-        ];
-
-        return $map[$key] ?? 'ESTUDIANTE';
+        $rolRaw = $authUser?->rol_usuario ?? $authUser?->rol ?? 'ESTUDIANTE';
+        return RoleMiddleware::normalizarRol($rolRaw);
     }
 
     public function index(Request $request)
     {
         $rol = $this->resolveRol($request);
-        $gestionActiva = Gestion::where('estado_gestion', 'Activa')->orderByDesc('anio_gestion')->first();
+        $gestionActiva = Gestion::select(['id_gestion', 'anio_gestion', 'estado_gestion'])
+            ->where('estado_gestion', 'Activa')
+            ->orderByDesc('anio_gestion')
+            ->first();
         $hoy = Carbon::today();
         $authUser = $request->user();
 
         if ($rol === 'ESTUDIANTE') {
-            if (strtoupper((string) $request->get('rol', '')) !== 'ESTUDIANTE') {
-                return response()->json([
-                    'error' => 'Acceso denegado al dashboard administrativo.',
-                ], 403);
-            }
             return $this->dashboardEstudiante($request, $authUser, $gestionActiva);
         }
 
@@ -82,15 +69,16 @@ class DashboardController extends Controller
         $estId = $authUser?->id_estudiante ?? ($request->filled('id_estudiante') ? (int) $request->id_estudiante : null);
         $est = null;
 
+        $estSelect = ['id_estudiante', 'codigo_eie', 'nombre_estudiante', 'apellido_estudiante', 'tipo_estudiante', 'email_estudiante'];
         if ($estId) {
-            $est = Estudiante::find($estId);
+            $est = Estudiante::select($estSelect)->find($estId);
         }
         if (!$est && $request->filled('email')) {
-            $est = Estudiante::whereRaw('LOWER(email_estudiante) = ?', [strtolower(trim($request->email))])->first();
+            $est = Estudiante::select($estSelect)->whereRaw('LOWER(email_estudiante) = ?', [strtolower(trim($request->email))])->first();
         }
         if (!$est && $request->filled('ci')) {
             $ciRaw = explode(' ', trim($request->ci))[0];
-            $est = Estudiante::where('ci_estudiante', 'like', $ciRaw . '%')->first();
+            $est = Estudiante::select($estSelect)->where('ci_estudiante', 'like', $ciRaw . '%')->first();
         }
 
         if (!$est) {
@@ -172,9 +160,12 @@ class DashboardController extends Controller
             ];
         })->values();
 
-        $pagosPropios = Pago::where('id_estudiante', $est->id_estudiante)
+        $pagosPropios = Pago::query()
+            ->select(['id_pago', 'numero_recibo', 'id_estudiante', 'id_tipo_pago', 'monto_pago', 'metodo_pago', 'estado_pago', 'observacion_pago', 'fecha_pago'])
+            ->where('id_estudiante', $est->id_estudiante)
             ->with('tipoPago:id_tipo_pago,nombre_tipo_pago')
             ->orderByDesc('fecha_pago')
+            ->limit(20)
             ->get();
 
         $honoresData = CalificacionController::obtenerMejoresPorIdioma();
@@ -217,12 +208,13 @@ class DashboardController extends Controller
     private function dashboardDocente(Request $request, $authUser, ?Gestion $gestionActiva)
     {
         $idDoc = $authUser?->id_docente ?? ($request->filled('id_docente') ? (int) $request->id_docente : null);
-        $docente = $idDoc ? Docente::with('idiomas')->find($idDoc) : null;
+        $docSelect = ['id_docente', 'nombre_docente', 'apellido_docente', 'estado_docente'];
+        $docente = $idDoc ? Docente::select($docSelect)->with('idiomas:idioma.id_idioma,idioma.nombre_idioma')->find($idDoc) : null;
         if (!$docente && $request->filled('email')) {
-            $docente = Docente::with('idiomas')->whereRaw('LOWER(email_docente) = ?', [strtolower(trim($request->email))])->first();
+            $docente = Docente::select($docSelect)->with('idiomas:idioma.id_idioma,idioma.nombre_idioma')->whereRaw('LOWER(email_docente) = ?', [strtolower(trim($request->email))])->first();
         }
         if (!$docente) {
-            $docente = Docente::with('idiomas')->where('estado_docente', 'Activo')->orderBy('id_docente')->first();
+            $docente = Docente::select($docSelect)->with('idiomas:idioma.id_idioma,idioma.nombre_idioma')->where('estado_docente', 'Activo')->orderBy('id_docente')->first();
         }
 
         if (!$docente) {
@@ -364,7 +356,7 @@ class DashboardController extends Controller
                 'cajas' => [
                     'en_espera'               => $enEspera,
                     'atendidas_hoy'           => $fichasAtendidasHoy->count(),
-                    'promedio_espera_minutos' => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 4.5,
+                    'promedio_espera_minutos' => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 0.0,
                     'ventanillas_activas'     => $cajasDetalle->count(),
                 ],
                 'financiero' => [
@@ -563,7 +555,9 @@ class DashboardController extends Controller
 
         $honores = CalificacionController::obtenerMejoresPorIdioma($idIdiomaFiltro);
 
-        $actividadReciente = LogAuditoria::with('usuario:id_usuario,nombre_usuario')
+        $actividadReciente = LogAuditoria::query()
+            ->select(['id_log', 'id_usuario', 'modulo_log', 'nivel_log', 'accion_log', 'created_at'])
+            ->with('usuario:id_usuario,nombre_usuario')
             ->orderByDesc('created_at')
             ->limit(6)
             ->get()
@@ -623,7 +617,7 @@ class DashboardController extends Controller
                 'cajas' => [
                     'en_espera'               => $enEspera,
                     'atendidas_hoy'           => $fichasAtendidasHoy->count(),
-                    'promedio_espera_minutos' => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 4.5,
+                    'promedio_espera_minutos' => $tiemposEspera->isNotEmpty() ? round($tiemposEspera->avg(), 1) : 0.0,
                 ],
                 'almacen' => [
                     'alertas_reorden' => $librosEnAlertaRop,

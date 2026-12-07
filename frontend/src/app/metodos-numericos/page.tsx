@@ -13,6 +13,7 @@ import InstitutionalReportModal, {
   ReportColumn,
   ReportSummaryItem,
 } from '@/components/workspace/ModalReporte';
+import { useAuthRole } from '@/context/SesionContext';
 
 interface PuntoDato {
   id: number;
@@ -171,19 +172,23 @@ function SparkLine({
 }
 
 export default function MetodosNumericosPage() {
+  const { hidratado, autenticado, token, esAdmin, esJefeAcademico, esDocente } = useAuthRole();
+  const puedeVerMetodos = esAdmin || esJefeAcademico || esDocente;
   const [tabActiva, setTabActiva] = useState<'PROYECCION' | 'CAPACIDAD' | 'VENTANILLAS' | 'MONITOREO'>('PROYECCION');
   const [reporteAbierto, setReporteAbierto] = useState(false);
 
-  const SERIE_DEMANDA: PuntoDato[] = [
-    { id: 1, x: 1, y: 45, etiqueta: 'Enero' },
-    { id: 2, x: 2, y: 52, etiqueta: 'Febrero' },
-    { id: 3, x: 3, y: 68, etiqueta: 'Marzo' },
-    { id: 4, x: 4, y: 74, etiqueta: 'Abril' },
-    { id: 5, x: 5, y: 88, etiqueta: 'Mayo' },
-    { id: 6, x: 6, y: 95, etiqueta: 'Junio' },
-  ];
-
-  const [puntos] = useState<PuntoDato[]>(SERIE_DEMANDA);
+  const [puntos, setPuntos] = useState<PuntoDato[]>([]);
+  const [capacidadReal, setCapacidadReal] = useState({
+    total_paralelos: 0,
+    capacidad_total: 0,
+    total_inscritos: 0,
+    aforo_normativo: 30,
+    umbral_minimo: 10,
+    ocupacion_pct: 0,
+    ocupadas_prom: 0,
+    libres_prom: 0,
+  });
+  const [loadingOperativo, setLoadingOperativo] = useState(false);
   const [horizonteEstimacion, setHorizonteEstimacion] = useState<number>(7);
 
   const resultadoTendencia = useMemo(() => {
@@ -209,9 +214,15 @@ export default function MetodosNumericosPage() {
     return { confiabilidad: Math.round(confiabilidad * 100), pronostico, promedio: Math.round(mediaY * 10) / 10, variabilidad: Math.round(Math.sqrt(varianzaError / Math.max(1, n - 2)) * 10) / 10, filas, m, b };
   }, [puntos, horizonteEstimacion]);
 
-  const [tasaEntrada, setTasaEntrada] = useState<number>(24);
-  const [capacidadAtencion, setCapacidadAtencion] = useState<number>(30);
-  const [numVentanillas, setNumVentanillas] = useState<number>(2);
+  const [tasaEntrada, setTasaEntrada] = useState<number>(0);
+  const [capacidadAtencion, setCapacidadAtencion] = useState<number>(0);
+  const [numVentanillas, setNumVentanillas] = useState<number>(1);
+  const [ventanillasReales, setVentanillasReales] = useState<{
+    total_fichas: number;
+    atendidas: number;
+    en_cola: number;
+    avg_espera_min: number;
+  }>({ total_fichas: 0, atendidas: 0, en_cola: 0, avg_espera_min: 0 });
 
   const flujoAtencion = useMemo(() => {
     const servidores = Math.max(1, numVentanillas);
@@ -237,11 +248,61 @@ export default function MetodosNumericosPage() {
   const [loadingMon, setLoadingMon] = useState(false);
   const [errorMon, setErrorMon] = useState<string | null>(null);
 
+  const cargarResumenOperativo = useCallback(async () => {
+    if (!hidratado || !autenticado || !token || !puedeVerMetodos) return;
+    setLoadingOperativo(true);
+    try {
+      const r = await fetch('/api/v1/metodos-numericos/resumen-operativo', {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (Array.isArray(d?.serie_demanda)) {
+        setPuntos(d.serie_demanda);
+        setHorizonteEstimacion(d.serie_demanda.length + 1);
+      }
+      if (d?.capacidad_aulas) {
+        setCapacidadReal({
+          total_paralelos: Number(d.capacidad_aulas.total_paralelos ?? 0),
+          capacidad_total: Number(d.capacidad_aulas.capacidad_total ?? 0),
+          total_inscritos: Number(d.capacidad_aulas.total_inscritos ?? 0),
+          aforo_normativo: Number(d.capacidad_aulas.aforo_normativo ?? 30),
+          umbral_minimo: Number(d.capacidad_aulas.umbral_minimo ?? 10),
+          ocupacion_pct: Number(d.capacidad_aulas.ocupacion_pct ?? 0),
+          ocupadas_prom: Number(d.capacidad_aulas.ocupadas_prom ?? 0),
+          libres_prom: Number(d.capacidad_aulas.libres_prom ?? 0),
+        });
+      }
+      if (d?.ventanillas) {
+        setNumVentanillas(Math.max(1, Number(d.ventanillas.num_ventanillas ?? 1)));
+        setTasaEntrada(Number(d.ventanillas.tasa_llegada_lambda ?? 0));
+        setCapacidadAtencion(Number(d.ventanillas.tasa_servicio_mu ?? 0));
+        setVentanillasReales({
+          total_fichas: Number(d.ventanillas.total_fichas ?? 0),
+          atendidas: Number(d.ventanillas.atendidas ?? 0),
+          en_cola: Number(d.ventanillas.en_cola ?? 0),
+          avg_espera_min: Number(d.ventanillas.avg_espera_min ?? 0),
+        });
+      }
+    } catch {
+    } finally {
+      setLoadingOperativo(false);
+    }
+  }, [hidratado, autenticado, token, puedeVerMetodos]);
+
+  useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerMetodos) return;
+    cargarResumenOperativo();
+  }, [hidratado, autenticado, token, puedeVerMetodos, cargarResumenOperativo]);
+
   const cargarMonitoreoPreventivo = useCallback(async () => {
+    if (!hidratado || !autenticado || !token || !puedeVerMetodos) return;
     setLoadingMon(true);
     setErrorMon(null);
     try {
-      const r = await fetch('/api/v1/metodos-numericos/monitoreo-preventivo');
+      const r = await fetch('/api/v1/metodos-numericos/monitoreo-preventivo', {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
       if (!r.ok) throw new Error('Error al cargar monitoreo');
       const d = await r.json();
       setIdiomasMon(Array.isArray(d?.idiomas) ? d.idiomas : []);
@@ -253,13 +314,14 @@ export default function MetodosNumericosPage() {
     } finally {
       setLoadingMon(false);
     }
-  }, []);
+  }, [hidratado, autenticado, token, puedeVerMetodos]);
 
   useEffect(() => {
+    if (!hidratado || !autenticado || !token || !puedeVerMetodos) return;
     if (tabActiva === 'MONITOREO' && idiomasMon.length === 0) {
       cargarMonitoreoPreventivo();
     }
-  }, [tabActiva, idiomasMon.length, cargarMonitoreoPreventivo]);
+  }, [hidratado, autenticado, token, puedeVerMetodos, tabActiva, idiomasMon.length, cargarMonitoreoPreventivo]);
 
   const librosFiltradosMon = useMemo(() => {
     return librosCatalogoMon.filter((l) => !idIdiomaMon || String(l.id_idioma) === idIdiomaMon);
@@ -429,19 +491,21 @@ export default function MetodosNumericosPage() {
     if (tabActiva === 'PROYECCION') return resultadoTendencia?.filas ?? [];
     if (tabActiva === 'MONITOREO') return calificacionesEstudiante;
     if (tabActiva === 'CAPACIDAD') return [
-      { indicador: 'Aforo Normativo', valor: '30 Plazas' },
-      { indicador: 'Umbral Mínimo Viable', valor: '10 Plazas' },
-      { indicador: 'Aprovechamiento Global', valor: '85%' },
+      { indicador: 'Aforo Normativo', valor: `${capacidadReal.aforo_normativo} Plazas` },
+      { indicador: 'Umbral Mínimo Viable', valor: `${capacidadReal.umbral_minimo} Plazas` },
+      { indicador: 'Aprovechamiento Global', valor: `${capacidadReal.ocupacion_pct}%` },
+      { indicador: 'Paralelos / Inscritos', valor: `${capacidadReal.total_paralelos} / ${capacidadReal.total_inscritos}` },
     ];
     if (tabActiva === 'VENTANILLAS') return [
       { indicador: 'Nivel Ocupación', valor: `${flujoAtencion.ocupacion}%` },
       { indicador: 'Tiempo en Sala', valor: `${flujoAtencion.tiempoEsperaMin} min` },
       { indicador: 'Cola Promedio', valor: `${flujoAtencion.personasEnEspera} pers.` },
       { indicador: 'Capacidad Total', valor: `${flujoAtencion.capacidadTotal}/h` },
+      { indicador: 'Fichas Atendidas / Cola', valor: `${ventanillasReales.atendidas} / ${ventanillasReales.en_cola}` },
       { indicador: 'Balance del Sistema', valor: flujoAtencion.balance },
     ];
     return [];
-  }, [tabActiva, resultadoTendencia, calificacionesEstudiante, flujoAtencion]);
+  }, [tabActiva, resultadoTendencia, calificacionesEstudiante, flujoAtencion, capacidadReal, ventanillasReales]);
 
   const resumenPdf: ReportSummaryItem[] = useMemo(() => {
     if (tabActiva === 'PROYECCION' && resultadoTendencia) return [
@@ -474,7 +538,7 @@ export default function MetodosNumericosPage() {
 
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-fine)] bg-[var(--bg-card)] px-3 py-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-[11px] font-bold shrink-0">
+          <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--military-green-subtle)] border border-[var(--border-accent)] text-[var(--military-green-primary)] dark:text-[var(--military-gold-primary)] font-mono text-xs font-bold shrink-0">
             <TrendingUp className="w-3.5 h-3.5" />
             <span>SACA / Modelos y Proyecciones</span>
           </div>
@@ -486,7 +550,7 @@ export default function MetodosNumericosPage() {
                 <button
                   key={id}
                   onClick={() => setTabActiva(id)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono whitespace-nowrap transition ${tabActiva === id ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}
+                  className={`px-2.5 py-1 rounded text-xs font-bold font-mono whitespace-nowrap transition ${tabActiva === id ? 'bg-[#1B3B2B] text-white dark:bg-[#F59E0B] dark:text-zinc-950 shadow-xs' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}
                 >
                   {labels[id]}
                 </button>
@@ -498,13 +562,13 @@ export default function MetodosNumericosPage() {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setReporteAbierto(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors text-[11px] font-mono font-bold"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors text-xs font-mono font-bold"
             title="Generar Reporte PDF del módulo activo"
           >
             <FileText className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Reporte PDF</span>
           </button>
-          <span className="text-[10px] font-mono text-[var(--text-muted)] hidden xl:inline">
+          <span className="text-xs font-mono text-[var(--text-muted)] hidden xl:inline">
             CEDMIL • MODELOS MATEMÁTICOS
           </span>
         </div>
@@ -518,19 +582,19 @@ export default function MetodosNumericosPage() {
             <div className="lg:h-14 shrink-0 border border-[var(--border-fine)] rounded-[2px] bg-[var(--bg-card)] shadow-xs lg:overflow-hidden">
               <div className="grid grid-cols-2 md:grid-cols-4 lg:h-full divide-y sm:divide-y-0 divide-x divide-[var(--border-fine)]">
                 <div className="px-3 py-1 flex flex-col justify-between">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Pronóstico P{horizonteEstimacion}</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Pronóstico P{horizonteEstimacion}</span>
                   <p className="text-xl font-black font-mono text-[var(--text-main)] tabular-nums">{resultadoTendencia.pronostico} u.</p>
                 </div>
                 <div className="px-3 py-1 flex flex-col justify-between">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Confiabilidad (R²)</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Confiabilidad (R²)</span>
                   <p className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">{resultadoTendencia.confiabilidad}%</p>
                 </div>
                 <div className="px-3 py-1 flex flex-col justify-between">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Variabilidad (σ)</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Variabilidad (σ)</span>
                   <p className="text-xl font-black font-mono text-purple-600 dark:text-purple-400 tabular-nums">±{resultadoTendencia.variabilidad}</p>
                 </div>
                 <div className="px-3 py-1 flex flex-col justify-between">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio Base</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio Base</span>
                   <p className="text-xl font-black font-mono text-sky-600 dark:text-sky-400 tabular-nums">{resultadoTendencia.promedio}</p>
                 </div>
               </div>
@@ -540,24 +604,24 @@ export default function MetodosNumericosPage() {
               <div className="col-span-12 lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col gap-3 shadow-xs">
                 <h3 className="text-xs font-bold text-[var(--text-main)] uppercase tracking-wider pb-2 border-b border-[var(--border-fine)] font-sans">Parámetros</h3>
                 <div>
-                  <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">Horizonte a Estimar (Periodo X)</label>
+                  <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">Horizonte a Estimar (Periodo X)</label>
                   <input
                     type="number" min="1" max="24" value={horizonteEstimacion}
                     onChange={(e) => setHorizonteEstimacion(parseInt(e.target.value) || 1)}
                     className="w-full bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2.5 py-1.5 text-xs text-[var(--text-main)] font-mono font-bold"
                   />
                 </div>
-                <div className="p-2.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] space-y-1 font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="p-2.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] space-y-1 font-mono text-xs text-[var(--text-muted)]">
                   <p className="font-bold text-[var(--text-main)]">Mínimos Cuadrados</p>
-                  <p className="text-[10px]">Ajuste lineal continuo sobre serie histórica semestral.</p>
+                  <p className="text-xs">Ajuste lineal continuo sobre serie histórica semestral.</p>
                 </div>
-                <div className="mt-auto pt-2 border-t border-[var(--border-fine)] text-[10px] font-mono text-[var(--text-muted)]">Simulación de demanda CEDMIL</div>
+                <div className="mt-auto pt-2 border-t border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)]">Simulación de demanda CEDMIL</div>
               </div>
 
               <div className="col-span-12 lg:col-span-8 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col shadow-xs lg:overflow-hidden">
                 <div className="flex items-center justify-between pb-2 border-b border-[var(--border-fine)] shrink-0">
                   <h3 className="text-xs font-bold text-[var(--text-main)] uppercase tracking-wider font-sans">Serie Temporal y Ajuste</h3>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)]">N={resultadoTendencia.filas.length} Muestras</span>
+                  <span className="text-xs font-mono text-[var(--text-muted)]">N={resultadoTendencia.filas.length} Muestras</span>
                 </div>
 
                 <div className="flex-1 min-h-0 py-2" style={{ minHeight: 80 }}>
@@ -607,17 +671,17 @@ export default function MetodosNumericosPage() {
 
             <div className="col-span-12 lg:col-span-5 flex flex-col gap-2.5">
               {[
-                { label: 'Aforo Normativo', value: '30 Plazas', desc: 'Capacidad máxima establecida por aula física.', badge: 'NORMATIVA MILITAR', color: 'text-[var(--text-main)]' },
-                { label: 'Umbral Mínimo Viable', value: '10 Plazas', desc: 'Punto de equilibrio para apertura de paralelo.', badge: 'PUNTO EQUILIBRIO', color: 'text-amber-500' },
-                { label: 'Aprovechamiento Global', value: '85%', desc: 'Índice institucional de ocupación de aulas.', badge: '● EFICIENTE', color: 'text-emerald-500' },
+                { label: 'Aforo Normativo', value: `${capacidadReal.aforo_normativo} Plazas`, desc: `Capacidad promedio (${capacidadReal.total_paralelos} paralelos activos / ${capacidadReal.capacidad_total} cupos).`, badge: 'POSTGRESQL // REAL', color: 'text-[var(--text-main)]' },
+                { label: 'Umbral Mínimo Viable', value: `${capacidadReal.umbral_minimo} Plazas`, desc: 'Punto de equilibrio para apertura de paralelo.', badge: 'PUNTO EQUILIBRIO', color: 'text-amber-500' },
+                { label: 'Aprovechamiento Global', value: `${capacidadReal.ocupacion_pct}%`, desc: `${capacidadReal.total_inscritos} inscritos activos en PostgreSQL.`, badge: capacidadReal.ocupacion_pct >= 70 ? '● EFICIENTE' : '● DISPONIBLE', color: 'text-emerald-500' },
               ].map((item, i) => (
                 <div key={i} className="flex-1 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-4 flex flex-col justify-between shadow-xs">
                   <div>
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] block uppercase">{item.label}</span>
+                    <span className="text-xs font-mono text-[var(--text-muted)] block uppercase">{item.label}</span>
                     <p className={`text-3xl font-black font-mono mt-1 ${item.color}`}>{item.value}</p>
                     <p className="text-xs text-[var(--text-muted)] mt-1">{item.desc}</p>
                   </div>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)] font-bold mt-2">{item.badge}</span>
+                  <span className="text-xs font-mono text-[var(--text-muted)] font-bold mt-2">{item.badge}</span>
                 </div>
               ))}
             </div>
@@ -625,26 +689,26 @@ export default function MetodosNumericosPage() {
             <div className="col-span-12 lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-fine)] rounded-[2px] p-3 flex flex-col shadow-xs lg:overflow-hidden">
               <div className="flex items-center justify-between pb-2 border-b border-[var(--border-fine)] shrink-0">
                 <h3 className="text-xs font-bold text-[var(--text-main)] uppercase tracking-wider font-sans">Distribución de Plazas por Umbral</h3>
-                <span className="text-[10px] font-mono text-[var(--text-muted)]">MODELO ESTÁTICO CEDMIL</span>
+                <span className="text-xs font-mono text-[var(--text-muted)]">{loadingOperativo ? 'CARGANDO...' : 'DATOS REALES POSTGRESQL'}</span>
               </div>
               <div className="flex-1 min-h-0 flex flex-col justify-center gap-4 py-4">
                 {[
-                  { label: 'Plazas Ocupadas (85%)', value: 25.5, max: 30, color: '#10B981' },
-                  { label: 'Umbral Mínimo (10)', value: 10, max: 30, color: '#F59E0B' },
-                  { label: 'Plazas Libres (15%)', value: 4.5, max: 30, color: '#6B7280' },
+                  { label: `Plazas Ocupadas (${capacidadReal.ocupacion_pct}%)`, value: capacidadReal.ocupadas_prom, max: Math.max(1, capacidadReal.aforo_normativo), color: '#10B981' },
+                  { label: `Umbral Mínimo (${capacidadReal.umbral_minimo})`, value: capacidadReal.umbral_minimo, max: Math.max(1, capacidadReal.aforo_normativo), color: '#F59E0B' },
+                  { label: `Plazas Libres (${Math.max(0, Math.round((100 - capacidadReal.ocupacion_pct) * 10) / 10)}%)`, value: capacidadReal.libres_prom, max: Math.max(1, capacidadReal.aforo_normativo), color: '#6B7280' },
                 ].map((bar, i) => (
                   <div key={i} className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-mono">
+                    <div className="flex justify-between text-xs font-mono">
                       <span className="text-[var(--text-main)]">{bar.label}</span>
-                      <span className="font-bold" style={{ color: bar.color }}>{Math.round(bar.value)}</span>
+                      <span className="font-bold" style={{ color: bar.color }}>{bar.value}</span>
                     </div>
                     <div className="h-5 w-full rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] overflow-hidden">
-                      <div className="h-full rounded-[2px] transition-all duration-500" style={{ width: `${(bar.value / bar.max) * 100}%`, background: bar.color }} />
+                      <div className="h-full rounded-[2px] transition-all duration-500" style={{ width: `${Math.min(100, (bar.value / bar.max) * 100)}%`, background: bar.color }} />
                     </div>
                   </div>
                 ))}
-                <p className="text-[10px] font-mono text-[var(--text-muted)] pt-2 border-t border-[var(--border-fine)]">
-                  Capacidad máxima normativa: 30 plazas/aula • Reglamento EIE-CEDMIL vigente
+                <p className="text-xs font-mono text-[var(--text-muted)] pt-2 border-t border-[var(--border-fine)]">
+                  Promedio por paralelo sobre {capacidadReal.total_paralelos} paralelos • Total inscritos: {capacidadReal.total_inscritos}
                 </p>
               </div>
             </div>
@@ -656,10 +720,10 @@ export default function MetodosNumericosPage() {
 
             <div className="lg:h-14 shrink-0 border border-[var(--border-fine)] rounded-[2px] bg-[var(--bg-card)] shadow-xs lg:overflow-hidden">
               <div className="grid grid-cols-2 md:grid-cols-4 lg:h-full divide-y sm:divide-y-0 divide-x divide-[var(--border-fine)]">
-                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Ocupación</span><p className="text-xl font-black font-mono text-amber-500 tabular-nums">{flujoAtencion.ocupacion}%</p></div>
-                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Tiempo en Sala</span><p className="text-xl font-black font-mono text-sky-500 tabular-nums">{flujoAtencion.tiempoEsperaMin} min</p></div>
-                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Cola Promedio</span><p className="text-xl font-black font-mono text-purple-500 tabular-nums">{flujoAtencion.personasEnEspera} p.</p></div>
-                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Capacidad</span><p className="text-xl font-black font-mono text-emerald-500 tabular-nums">{flujoAtencion.capacidadTotal}/h</p></div>
+                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Ocupación</span><p className="text-xl font-black font-mono text-amber-500 tabular-nums">{flujoAtencion.ocupacion}%</p></div>
+                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Tiempo en Sala</span><p className="text-xl font-black font-mono text-sky-500 tabular-nums">{flujoAtencion.tiempoEsperaMin} min</p></div>
+                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Cola Promedio</span><p className="text-xl font-black font-mono text-purple-500 tabular-nums">{flujoAtencion.personasEnEspera} p.</p></div>
+                <div className="px-3 py-1 flex flex-col justify-between"><span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Capacidad</span><p className="text-xl font-black font-mono text-emerald-500 tabular-nums">{flujoAtencion.capacidadTotal}/h</p></div>
               </div>
             </div>
 
@@ -672,7 +736,7 @@ export default function MetodosNumericosPage() {
                   { label: 'Ventanillas Habilitadas', min: 1, max: 10, val: numVentanillas, set: setNumVentanillas },
                 ].map((inp) => (
                   <div key={inp.label}>
-                    <label className="text-[11px] font-mono text-[var(--text-muted)] block mb-1">{inp.label}</label>
+                    <label className="text-xs font-mono text-[var(--text-muted)] block mb-1">{inp.label}</label>
                     <input type="number" min={inp.min} max={inp.max} value={inp.val}
                       onChange={(e) => inp.set(parseInt(e.target.value) || inp.min)}
                       className="w-full bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded px-2.5 py-1.5 text-xs text-[var(--text-main)] font-mono font-bold" />
@@ -692,17 +756,17 @@ export default function MetodosNumericosPage() {
                     { label: 'Eficiencia (100 − cola/λ)', pct: Math.max(0, 100 - Math.round((flujoAtencion.personasEnEspera / Math.max(1, tasaEntrada)) * 100)), color: '#6366F1' },
                   ].map((g) => (
                     <div key={g.label} className="space-y-1.5">
-                      <div className="flex justify-between text-[11px] font-mono">
+                      <div className="flex justify-between text-xs font-mono">
                         <span className="text-[var(--text-main)]">{g.label}</span>
                         <span className="font-black tabular-nums" style={{ color: g.color }}>{g.pct}%</span>
                       </div>
                       <div className="h-6 w-full rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border-fine)] overflow-hidden relative">
                         <div className="h-full rounded-[2px] transition-all duration-500" style={{ width: `${g.pct}%`, background: g.color }} />
-                        <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono font-bold text-white mix-blend-difference">{g.pct}%</span>
+                        <span className="absolute inset-0 flex items-center justify-center text-xs font-mono font-bold text-white mix-blend-difference">{g.pct}%</span>
                       </div>
                     </div>
                   ))}
-                  <p className="text-[10px] font-mono text-[var(--text-muted)] pt-2 border-t border-[var(--border-fine)]">
+                  <p className="text-xs font-mono text-[var(--text-muted)] pt-2 border-t border-[var(--border-fine)]">
                     Modelo de Erlang C (M/M/s) • Régimen estacionario de colas
                   </p>
                 </div>
@@ -790,7 +854,7 @@ export default function MetodosNumericosPage() {
                   <button
                     type="button"
                     onClick={limpiarFiltrosMon}
-                    className="h-8 px-2.5 rounded-[2px] border border-[var(--border-fine)] bg-[var(--bg-surface)] hover:border-amber-500 text-[11px] font-mono text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors"
+                    className="h-8 px-2.5 rounded-[2px] border border-[var(--border-fine)] bg-[var(--bg-surface)] hover:border-amber-500 text-xs font-mono text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors"
                   >
                     Limpiar filtros
                   </button>
@@ -798,24 +862,24 @@ export default function MetodosNumericosPage() {
               )}
 
               {loadingMon && <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--color-accent)]" />}
-              {errorMon && <span className="text-[11px] font-mono text-red-500">{errorMon}</span>}
+              {errorMon && <span className="text-xs font-mono text-red-500">{errorMon}</span>}
             </div>
 
             {idEstudianteMon && monitoreoEstudiante ? (
               <div className="shrink-0 border border-[var(--border-fine)] rounded-[2px] bg-[var(--bg-card)] shadow-xs overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border-fine)]">
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio Parcial Actual</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio Parcial Actual</span>
                     <p className="text-2xl font-black font-mono text-[var(--text-main)] tabular-nums">{monitoreoEstudiante.promedioActual} pts</p>
                   </div>
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Proyección Examen Final</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Proyección Examen Final</span>
                     <p className={`text-2xl font-black font-mono tabular-nums ${monitoreoEstudiante.proyeccionExamenNivel >= 71 ? 'text-emerald-500' : monitoreoEstudiante.proyeccionExamenNivel >= 51 ? 'text-amber-500' : 'text-red-500'}`}>
                       {monitoreoEstudiante.proyeccionExamenNivel} pts
                     </p>
                   </div>
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Diagnóstico Preventivo</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Diagnóstico Preventivo</span>
                     <p className="text-xs font-bold text-[var(--color-accent)] font-mono">{monitoreoEstudiante.estado}</p>
                   </div>
                 </div>
@@ -824,17 +888,17 @@ export default function MetodosNumericosPage() {
               <div className="shrink-0 border border-[var(--border-fine)] rounded-[2px] bg-[var(--bg-card)] shadow-xs overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border-fine)]">
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio General ({monitoreoGeneral.evaluados} eval.)</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Promedio General ({monitoreoGeneral.evaluados} eval.)</span>
                     <p className="text-2xl font-black font-mono text-[var(--text-main)] tabular-nums">{monitoreoGeneral.promedioGeneral} pts</p>
                   </div>
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Proyección Examen de Nivel</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Proyección Examen de Nivel</span>
                     <p className={`text-2xl font-black font-mono tabular-nums ${monitoreoGeneral.proyeccionExamen >= 71 ? 'text-emerald-500' : 'text-amber-500'}`}>
                       {monitoreoGeneral.proyeccionExamen} pts
                     </p>
                   </div>
                   <div className="px-3 py-1.5 flex flex-col justify-between">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Estado Óptimo vs. Riesgo (≥71 pts)</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">Estado Óptimo vs. Riesgo (≥71 pts)</span>
                     <p className="text-xs font-bold font-mono">
                       <span className="text-emerald-500">{monitoreoGeneral.pctOptimo}% Óptimo</span>
                       <span className="mx-1.5 text-[var(--text-muted)]">/</span>
@@ -865,7 +929,7 @@ export default function MetodosNumericosPage() {
                           const color = c.nota >= 71 ? 'text-emerald-600 dark:text-emerald-400' : c.nota >= 51 ? 'text-amber-500' : 'text-red-500';
                           return (
                             <div key={c.libro} className="bg-[var(--bg-surface)] p-2.5 rounded-[2px] border border-[var(--border-fine)] text-center">
-                              <span className="text-[10px] text-[var(--text-muted)] font-mono block truncate" title={c.nombre_libro || `Libro ${c.libro}`}>
+                              <span className="text-xs text-[var(--text-muted)] font-mono block truncate" title={c.nombre_libro || `Libro ${c.libro}`}>
                                 {c.nombre_libro || `Libro ${c.libro}`}
                               </span>
                               <span className={`text-lg font-black font-mono tabular-nums block mt-1 ${color}`}>{c.nota}</span>
@@ -874,7 +938,7 @@ export default function MetodosNumericosPage() {
                         })}
                       </div>
                       {monitoreoEstudiante && (
-                        <div className="mt-2 p-2 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] text-[11px] font-mono text-[var(--text-muted)]">
+                        <div className="mt-2 p-2 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px] text-xs font-mono text-[var(--text-muted)]">
                           Tendencia: <span className="text-[var(--text-main)] font-bold">{monitoreoEstudiante.tendencia}</span> · Mínimo aprobación: <span className="text-amber-500 font-bold">71 pts</span>
                         </div>
                       )}
@@ -895,14 +959,14 @@ export default function MetodosNumericosPage() {
                             : 'text-red-500';
                         return (
                           <div key={lib.id_libro} className="bg-[var(--bg-surface)] p-2.5 rounded-[2px] border border-[var(--border-fine)]">
-                            <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                            <div className="flex items-center justify-between gap-1 text-xs font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400">
                               <span className="truncate">{lib.nombre_idioma} · {lib.nombre_nivel}</span>
                               {lib.evaluaciones > 0 && (
                                 <span className="text-[var(--text-muted)] shrink-0">{lib.evaluaciones} eval.</span>
                               )}
                             </div>
                             <div className="flex items-baseline justify-between gap-2 mt-1">
-                              <span className="text-[11px] font-medium text-[var(--text-main)] truncate" title={lib.nombre_libro}>
+                              <span className="text-xs font-medium text-[var(--text-main)] truncate" title={lib.nombre_libro}>
                                 {lib.nombre_libro}
                               </span>
                               <span className={`text-base font-black font-mono tabular-nums shrink-0 ${color}`}>
@@ -921,7 +985,7 @@ export default function MetodosNumericosPage() {
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-[var(--border-fine)] text-[10px] font-mono text-[var(--text-muted)] shrink-0 mt-2">
+                <div className="pt-2 border-t border-[var(--border-fine)] text-xs font-mono text-[var(--text-muted)] shrink-0 mt-2">
                   Seguimiento pedagógico preventivo SACA CEDMIL
                 </div>
               </div>
