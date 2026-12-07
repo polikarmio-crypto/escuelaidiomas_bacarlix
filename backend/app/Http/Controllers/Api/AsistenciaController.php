@@ -54,7 +54,7 @@ class AsistenciaController extends Controller
             ->where('id_paralelo', $idParalelo)
             ->whereIn('estado_inscripcion', ['Activa', 'En curso'])
             ->with([
-                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
             ])
             ->orderBy('id_inscripcion')
@@ -74,7 +74,8 @@ class AsistenciaController extends Controller
                 'id_inscripcion' => $ins->id_inscripcion,
                 'id_estudiante' => $ins->estudiante->id_estudiante,
                 'nombre_completo' => "{$ins->estudiante->nombre_estudiante} {$ins->estudiante->apellido_estudiante}",
-                'ci' => $ins->estudiante->ci_estudiante,
+                'ci' => $ins->estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $ins->estudiante->id_estudiante),
+                'codigo_eie' => $ins->estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $ins->estudiante->id_estudiante),
                 'tipo' => $ins->estudiante->tipo_estudiante,
                 'grado_militar' => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,
                 'id_asistencia' => $reg ? $reg->id_asistencia : null,
@@ -190,7 +191,7 @@ class AsistenciaController extends Controller
             ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
             ->where('id_paralelo', $idParalelo)
             ->with([
-                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
             ])
             ->orderBy('id_inscripcion')
@@ -223,7 +224,7 @@ class AsistenciaController extends Controller
 
             return [
                 'id_inscripcion' => $ins->id_inscripcion,
-                'codigo' => $ins->estudiante->ci_estudiante,
+                'codigo' => $ins->estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $ins->estudiante->id_estudiante),
                 'estudiante' => "{$ins->estudiante->nombre_estudiante} {$ins->estudiante->apellido_estudiante}",
                 'tipo' => $ins->estudiante->tipo_estudiante,
                 'grado' => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,

@@ -19,6 +19,7 @@ use App\Models\TipoPago;
 use App\Models\TipoPrograma;
 use App\Models\Usuario;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -134,6 +135,60 @@ class LogViewerController extends Controller
             return number_format($bytes / 1024, 1) . ' KB';
         }
         return $bytes . ' B';
+    }
+
+    public function auditoria(Request $request): JsonResponse
+    {
+        $query = LogAuditoria::query()
+            ->select([
+                'id_log',
+                'id_usuario',
+                'modulo_log',
+                'nivel_log',
+                'accion_log',
+                'tabla_afectada_log',
+                'registro_id_log',
+                'detalles_log',
+                'created_at',
+            ])
+            ->with('usuario:id_usuario,nombre_usuario,rol_usuario');
+
+        if ($request->filled('modulo') && strtolower((string) $request->modulo) !== 'all') {
+            $query->where('modulo_log', 'ilike', trim((string) $request->modulo));
+        }
+
+        if ($request->filled('nivel') && strtoupper((string) $request->nivel) !== 'ALL') {
+            $query->where('nivel_log', strtoupper(trim((string) $request->nivel)));
+        }
+
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('accion_log', 'ilike', "%{$search}%")
+                    ->orWhere('tabla_afectada_log', 'ilike', "%{$search}%")
+                    ->orWhere('modulo_log', 'ilike', "%{$search}%")
+                    ->orWhereHas('usuario', fn ($u) => $u->where('nombre_usuario', 'ilike', "%{$search}%"));
+            });
+        }
+
+        $query->orderByDesc('created_at')->orderByDesc('id_log');
+
+        $paginated = BatchPaginator::paginate($query, $request, function ($log) {
+            return [
+                'id_log'             => (int) $log->id_log,
+                'modulo_log'         => strtoupper((string) ($log->modulo_log ?? 'SISTEMA')),
+                'nivel_log'          => strtoupper((string) ($log->nivel_log ?? 'INFO')),
+                'accion_log'         => $log->accion_log ?? 'N/A',
+                'tabla_afectada_log' => $log->tabla_afectada_log ?? 'N/A',
+                'registro_id_log'    => $log->registro_id_log,
+                'usuario'            => $log->usuario?->nombre_usuario ?? 'Sistema',
+                'rol_usuario'        => $log->usuario?->rol_usuario ?? 'SISTEMA',
+                'detalles_log'       => $log->detalles_log,
+                'created_at'         => $log->created_at ? Carbon::parse($log->created_at)->toIso8601String() : null,
+            ];
+        });
+
+        return response()->json($paginated);
     }
 
     public function folders()
