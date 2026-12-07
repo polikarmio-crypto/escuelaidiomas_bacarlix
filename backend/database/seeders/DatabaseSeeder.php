@@ -2,76 +2,80 @@
 
 namespace Database\Seeders;
 
+use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Carbon\Carbon;
 
 class DatabaseSeeder extends Seeder
 {
-
     public function run(): void
     {
-        if (DB::table('gestion')->exists()) {
-            $this->call(PersonalAdministrativoSeeder::class);
-            return;
-        }
-
         DB::connection()->disableQueryLog();
+        mt_srand(20260405);
 
-        $idGestion2026 = DB::table('gestion')->insertGetId([
-            'anio_gestion'   => 2026,
-            'estado_gestion' => 'Activa',
-            'created_at'     => now(),
-            'updated_at'     => now(),
-        ], 'id_gestion');
+        $now = now();
 
-        $idGestion2025 = DB::table('gestion')->insertGetId([
-            'anio_gestion'   => 2025,
-            'estado_gestion' => 'Cerrada',
-            'created_at'     => now(),
-            'updated_at'     => now(),
-        ], 'id_gestion');
+        // 1. Gestiones (idempotente)
+        DB::table('gestion')->updateOrInsert(
+            ['anio_gestion' => 2026],
+            ['estado_gestion' => 'Activa', 'updated_at' => $now, 'created_at' => $now]
+        );
+        DB::table('gestion')->updateOrInsert(
+            ['anio_gestion' => 2025],
+            ['estado_gestion' => 'Cerrada', 'updated_at' => $now, 'created_at' => $now]
+        );
+        $idGestion2026 = (int) DB::table('gestion')->where('anio_gestion', 2026)->value('id_gestion');
 
+        // 2. Idiomas (idempotente)
         $idiomasData = [
-            ['nombre_idioma' => 'Inglés'],
-            ['nombre_idioma' => 'Francés'],
-            ['nombre_idioma' => 'Ruso'],
-            ['nombre_idioma' => 'Mandarín'],
-            ['nombre_idioma' => 'Quechua'],
-            ['nombre_idioma' => 'Alemán'],
-            ['nombre_idioma' => 'Portugués'],
+            ['nombre_idioma' => 'Inglés',    'codigo_idioma' => 'ING'],
+            ['nombre_idioma' => 'Francés',   'codigo_idioma' => 'FRA'],
+            ['nombre_idioma' => 'Ruso',      'codigo_idioma' => 'RUS'],
+            ['nombre_idioma' => 'Mandarín',  'codigo_idioma' => 'MAN'],
+            ['nombre_idioma' => 'Quechua',   'codigo_idioma' => 'QUE'],
+            ['nombre_idioma' => 'Alemán',    'codigo_idioma' => 'ALE'],
+            ['nombre_idioma' => 'Portugués', 'codigo_idioma' => 'POR'],
         ];
-
         $idiomaIds = [];
         foreach ($idiomasData as $idm) {
-            $idiomaIds[$idm['nombre_idioma']] = DB::table('idioma')->insertGetId([
-                'nombre_idioma' => $idm['nombre_idioma'],
-                'created_at'    => now(),
-                'updated_at'    => now(),
-            ], 'id_idioma');
+            DB::table('idioma')->updateOrInsert(
+                ['nombre_idioma' => $idm['nombre_idioma']],
+                [
+                    'codigo_idioma' => $idm['codigo_idioma'],
+                    'estado_idioma' => 'Activo',
+                    'deleted_at'    => null,
+                    'updated_at'    => $now,
+                    'created_at'    => $now,
+                ]
+            );
+            $idiomaIds[$idm['nombre_idioma']] = (int) DB::table('idioma')
+                ->where('nombre_idioma', $idm['nombre_idioma'])
+                ->value('id_idioma');
         }
 
-        $idProgMilitar = DB::table('tipo_programa')->insertGetId([
-            'nombre_tipo_programa' => 'Militar Regular',
-            'created_at' => now(), 'updated_at' => now()
-        ], 'id_tipo_programa');
+        // 3. Tipos de programa (idempotente)
+        foreach (['Militar Regular', 'Civil Particular', 'Diplomático Especial'] as $tp) {
+            DB::table('tipo_programa')->updateOrInsert(
+                ['nombre_tipo_programa' => $tp],
+                ['estado_tipo_programa' => 'Activo', 'deleted_at' => null, 'updated_at' => $now, 'created_at' => $now]
+            );
+        }
+        $idProgMilitar = (int) DB::table('tipo_programa')->where('nombre_tipo_programa', 'Militar Regular')->value('id_tipo_programa');
+        $idProgCivil   = (int) DB::table('tipo_programa')->where('nombre_tipo_programa', 'Civil Particular')->value('id_tipo_programa');
+        $idProgDiplom  = (int) DB::table('tipo_programa')->where('nombre_tipo_programa', 'Diplomático Especial')->value('id_tipo_programa');
 
-        $idProgCivil = DB::table('tipo_programa')->insertGetId([
-            'nombre_tipo_programa' => 'Civil Particular',
-            'created_at' => now(), 'updated_at' => now()
-        ], 'id_tipo_programa');
+        // 4. Modalidades (idempotente)
+        $modalidades = [];
+        foreach (['Presencial', 'Virtual', 'Semipresencial'] as $mod) {
+            DB::table('modalidad')->updateOrInsert(
+                ['nombre_modalidad' => $mod],
+                ['updated_at' => $now, 'created_at' => $now]
+            );
+            $modalidades[] = (int) DB::table('modalidad')->where('nombre_modalidad', $mod)->value('id_modalidad');
+        }
 
-        $idProgDiplom = DB::table('tipo_programa')->insertGetId([
-            'nombre_tipo_programa' => 'Diplomático Especial',
-            'created_at' => now(), 'updated_at' => now()
-        ], 'id_tipo_programa');
-
-        $idModPresencial = DB::table('modalidad')->insertGetId(['nombre_modalidad' => 'Presencial', 'created_at' => now(), 'updated_at' => now()], 'id_modalidad');
-        $idModVirtual    = DB::table('modalidad')->insertGetId(['nombre_modalidad' => 'Virtual', 'created_at' => now(), 'updated_at' => now()], 'id_modalidad');
-        $idModSemi       = DB::table('modalidad')->insertGetId(['nombre_modalidad' => 'Semipresencial', 'created_at' => now(), 'updated_at' => now()], 'id_modalidad');
-        $modalidades = [$idModPresencial, $idModVirtual, $idModSemi];
-
+        // 5. Horarios (idempotente)
         $horariosData = [
             ['07:00:00', '08:30:00'],
             ['08:30:00', '10:00:00'],
@@ -83,14 +87,17 @@ class DatabaseSeeder extends Seeder
         ];
         $horarioIds = [];
         foreach ($horariosData as $h) {
-            $horarioIds[] = DB::table('horario')->insertGetId([
-                'hora_inicio_horario' => $h[0],
-                'hora_fin_horario'    => $h[1],
-                'created_at'          => now(),
-                'updated_at'          => now(),
-            ], 'id_horario');
+            DB::table('horario')->updateOrInsert(
+                ['hora_inicio_horario' => $h[0], 'hora_fin_horario' => $h[1]],
+                ['estado_horario' => 'Activo', 'deleted_at' => null, 'updated_at' => $now, 'created_at' => $now]
+            );
+            $horarioIds[] = (int) DB::table('horario')
+                ->where('hora_inicio_horario', $h[0])
+                ->where('hora_fin_horario', $h[1])
+                ->value('id_horario');
         }
 
+        // 6. Aulas (idempotente)
         $aulasData = [
             ['Aula 101 - Pabellón Alfa', 30],
             ['Aula 102 - Pabellón Alfa', 30],
@@ -105,25 +112,49 @@ class DatabaseSeeder extends Seeder
         ];
         $aulaIds = [];
         foreach ($aulasData as $a) {
-            $aulaIds[] = DB::table('aula')->insertGetId([
-                'nombre_aula'    => $a[0],
-                'capacidad_aula' => $a[1],
-                'created_at'     => now(),
-                'updated_at'     => now(),
-            ], 'id_aula');
+            DB::table('aula')->updateOrInsert(
+                ['nombre_aula' => $a[0]],
+                ['capacidad_aula' => $a[1], 'estado_aula' => 'Activo', 'deleted_at' => null, 'updated_at' => $now, 'created_at' => $now]
+            );
+            $aulaIds[] = (int) DB::table('aula')->where('nombre_aula', $a[0])->value('id_aula');
         }
 
-        $idPagoBeca        = DB::table('tipo_pago')->insertGetId(['nombre_tipo_pago' => 'Beca Militar 100% Exenta', 'created_at' => now(), 'updated_at' => now()], 'id_tipo_pago');
-        $idPagoMatricula   = DB::table('tipo_pago')->insertGetId(['nombre_tipo_pago' => 'Matrícula Regular Civil', 'created_at' => now(), 'updated_at' => now()], 'id_tipo_pago');
-        $idPagoMensualidad = DB::table('tipo_pago')->insertGetId(['nombre_tipo_pago' => 'Mensualidad Civil', 'created_at' => now(), 'updated_at' => now()], 'id_tipo_pago');
-        $idPagoLibro       = DB::table('tipo_pago')->insertGetId(['nombre_tipo_pago' => 'Adquisición de Texto Oficial', 'created_at' => now(), 'updated_at' => now()], 'id_tipo_pago');
-        $idPagoCertificado = DB::table('tipo_pago')->insertGetId(['nombre_tipo_pago' => 'Certificado de Suficiencia', 'created_at' => now(), 'updated_at' => now()], 'id_tipo_pago');
+        // 7. Tipos de pago (idempotente)
+        $tiposPagoNames = [
+            'Beca Militar 100% Exenta',
+            'Matrícula Regular Civil',
+            'Mensualidad Civil',
+            'Adquisición de Texto Oficial',
+            'Certificado de Suficiencia',
+        ];
+        foreach ($tiposPagoNames as $tpName) {
+            DB::table('tipo_pago')->updateOrInsert(
+                ['nombre_tipo_pago' => $tpName],
+                ['estado_tipo_pago' => 'Activo', 'deleted_at' => null, 'updated_at' => $now, 'created_at' => $now]
+            );
+        }
+        $idPagoBeca      = (int) DB::table('tipo_pago')->where('nombre_tipo_pago', 'Beca Militar 100% Exenta')->value('id_tipo_pago');
+        $idPagoMatricula = (int) DB::table('tipo_pago')->where('nombre_tipo_pago', 'Matrícula Regular Civil')->value('id_tipo_pago');
+        $idPagoLibro     = (int) DB::table('tipo_pago')->where('nombre_tipo_pago', 'Adquisición de Texto Oficial')->value('id_tipo_pago');
 
-        $idCaja1 = DB::table('caja')->insertGetId(['nombre_caja' => 'Ventanilla 1 - Militar', 'ubicacion_caja' => 'Hall Central - Bloque A', 'created_at' => now(), 'updated_at' => now()], 'id_caja');
-        $idCaja2 = DB::table('caja')->insertGetId(['nombre_caja' => 'Ventanilla 2 - Civiles', 'ubicacion_caja' => 'Hall Central - Bloque B', 'created_at' => now(), 'updated_at' => now()], 'id_caja');
-        $idCaja3 = DB::table('caja')->insertGetId(['nombre_caja' => 'Ventanilla 3 - Material & Libros', 'ubicacion_caja' => 'Planta Baja - Almacén', 'created_at' => now(), 'updated_at' => now()], 'id_caja');
+        // 8. Cajas (idempotente)
+        $cajasData = [
+            ['Ventanilla 1 - Militar', 'Hall Central - Bloque A'],
+            ['Ventanilla 2 - Civiles', 'Hall Central - Bloque B'],
+            ['Ventanilla 3 - Material & Libros', 'Planta Baja - Almacén'],
+        ];
+        foreach ($cajasData as $c) {
+            DB::table('caja')->updateOrInsert(
+                ['nombre_caja' => $c[0]],
+                ['ubicacion_caja' => $c[1], 'updated_at' => $now, 'created_at' => $now]
+            );
+        }
+        $idCaja1 = (int) DB::table('caja')->where('nombre_caja', 'Ventanilla 1 - Militar')->value('id_caja');
+        $idCaja2 = (int) DB::table('caja')->where('nombre_caja', 'Ventanilla 2 - Civiles')->value('id_caja');
+        $idCaja3 = (int) DB::table('caja')->where('nombre_caja', 'Ventanilla 3 - Material & Libros')->value('id_caja');
         $cajas = [$idCaja1, $idCaja2, $idCaja3];
 
+        // 9. Programas, Niveles, Libros, Almacén (idempotente)
         $programasConfig = [
             [
                 'nombre' => 'Plan de Idioma Inglés',
@@ -134,7 +165,7 @@ class DatabaseSeeder extends Seeder
                     ['nombre' => 'Básico A1/A2', 'libros' => ['American Headway - Military Edition (Book 1)', 'American Headway - Military Edition (Book 2)']],
                     ['nombre' => 'Intermedio B1/B2', 'libros' => ['Campaign: English for the Military 2', 'Campaign: English for the Military 3']],
                     ['nombre' => 'Avanzado C1', 'libros' => ['Tactical Operations & Staff English', 'UN Peacekeeping Officer English']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Francés',
@@ -144,7 +175,7 @@ class DatabaseSeeder extends Seeder
                 'niveles' => [
                     ['nombre' => 'Básico A1/A2', 'libros' => ['Écho A1 - Méthode de français', 'Écho A2 - Méthode de français']],
                     ['nombre' => 'Intermedio B1', 'libros' => ['Français des Relations Internationales B1']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Ruso',
@@ -154,7 +185,7 @@ class DatabaseSeeder extends Seeder
                 'niveles' => [
                     ['nombre' => 'Básico Elemental', 'libros' => ['Ruso Técnico Militar: Manual de Armamento 1', 'Ruso Técnico Militar: Manual de Armamento 2']],
                     ['nombre' => 'Intermedio Operativo', 'libros' => ['Comunicaciones y Guerra Electrónica Ruso B1']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Mandarín',
@@ -164,7 +195,7 @@ class DatabaseSeeder extends Seeder
                 'niveles' => [
                     ['nombre' => 'HSK 1 Inicial', 'libros' => ['HSK Standard Course 1 (Libro de Texto)', 'HSK Standard Course 1 (Cuaderno de Trabajo)']],
                     ['nombre' => 'HSK 2 Intermedio', 'libros' => ['HSK Standard Course 2 (Libro Oficial)']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Quechua',
@@ -173,7 +204,7 @@ class DatabaseSeeder extends Seeder
                 'duracion' => 1,
                 'niveles' => [
                     ['nombre' => 'Quechua Básico y Diálogo', 'libros' => ['Quechua Militar para la Interacción Comunitaria']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Alemán',
@@ -183,7 +214,7 @@ class DatabaseSeeder extends Seeder
                 'niveles' => [
                     ['nombre' => 'Alemán A1', 'libros' => ['Menschen A1 Deutsch als Fremdsprache']],
                     ['nombre' => 'Alemán A2', 'libros' => ['Menschen A2 Deutsch als Fremdsprache']],
-                ]
+                ],
             ],
             [
                 'nombre' => 'Plan de Idioma Portugués',
@@ -192,87 +223,112 @@ class DatabaseSeeder extends Seeder
                 'duracion' => 1,
                 'niveles' => [
                     ['nombre' => 'Portugués Operativo', 'libros' => ['Português para Missões Conjuntas Mercosul']],
-                ]
-            ]
+                ],
+            ],
         ];
 
         $nivelIds = [];
-        $librosList = [];
         $almacenLibroIds = [];
 
         foreach ($programasConfig as $pConf) {
-            $idProg = DB::table('programa')->insertGetId([
-                'id_idioma'              => $idiomaIds[$pConf['idioma']],
-                'id_tipo_programa'       => $pConf['tipo'],
-                'nombre_programa'        => $pConf['nombre'],
-                'duracion_anios_programa' => $pConf['duracion'],
-                'created_at'             => now(),
-                'updated_at'             => now(),
-            ], 'id_programa');
+            DB::table('programa')->updateOrInsert(
+                ['nombre_programa' => $pConf['nombre'], 'id_idioma' => $idiomaIds[$pConf['idioma']]],
+                [
+                    'id_tipo_programa'        => $pConf['tipo'],
+                    'duracion_anios_programa' => $pConf['duracion'],
+                    'estado_programa'         => 'Activo',
+                    'deleted_at'              => null,
+                    'updated_at'              => $now,
+                    'created_at'              => $now,
+                ]
+            );
+            $idProg = (int) DB::table('programa')
+                ->where('nombre_programa', $pConf['nombre'])
+                ->where('id_idioma', $idiomaIds[$pConf['idioma']])
+                ->value('id_programa');
 
             foreach ($pConf['niveles'] as $idxN => $nConf) {
-                $idNiv = DB::table('nivel')->insertGetId([
-                    'id_programa'           => $idProg,
-                    'numero_nivel'          => $idxN + 1,
-                    'nombre_nivel'          => $nConf['nombre'],
-                    'cantidad_libros_nivel' => count($nConf['libros']),
-                    'created_at'            => now(),
-                    'updated_at'            => now(),
-                ], 'id_nivel');
+                DB::table('nivel')->updateOrInsert(
+                    ['id_programa' => $idProg, 'numero_nivel' => $idxN + 1],
+                    [
+                        'nombre_nivel'          => $nConf['nombre'],
+                        'cantidad_libros_nivel' => count($nConf['libros']),
+                        'estado_nivel'          => 'Activo',
+                        'deleted_at'            => null,
+                        'updated_at'            => $now,
+                        'created_at'            => $now,
+                    ]
+                );
+                $idNiv = (int) DB::table('nivel')
+                    ->where('id_programa', $idProg)
+                    ->where('numero_nivel', $idxN + 1)
+                    ->value('id_nivel');
 
-                $nivelIds[] = [
+                $nivelInfo = [
                     'id_nivel'   => $idNiv,
                     'idioma'     => $pConf['idioma'],
                     'nombre_niv' => $nConf['nombre'],
-                    'libros'     => []
+                    'libros'     => [],
                 ];
 
-                $lastNivKey = count($nivelIds) - 1;
-
                 foreach ($nConf['libros'] as $idxL => $libNombre) {
-                    $idLib = DB::table('libro')->insertGetId([
-                        'id_nivel'     => $idNiv,
-                        'numero_libro' => $idxL + 1,
-                        'nombre_libro' => $libNombre,
-                        'created_at'   => now(),
-                        'updated_at'   => now(),
-                    ], 'id_libro');
+                    DB::table('libro')->updateOrInsert(
+                        ['id_nivel' => $idNiv, 'numero_libro' => $idxL + 1],
+                        [
+                            'nombre_libro' => $libNombre,
+                            'estado_libro' => 'Activo',
+                            'deleted_at'   => null,
+                            'updated_at'   => $now,
+                            'created_at'   => $now,
+                        ]
+                    );
+                    $idLib = (int) DB::table('libro')
+                        ->where('id_nivel', $idNiv)
+                        ->where('numero_libro', $idxL + 1)
+                        ->value('id_libro');
 
-                    $librosList[] = $idLib;
-                    $nivelIds[$lastNivKey]['libros'][] = $idLib;
+                    $nivelInfo['libros'][] = $idLib;
 
-                    $stockActual = ($idxL % 3 === 0) ? rand(8, 16) : rand(35, 90);
-                    $puntoReorden = 20;
-                    $stockMinimo = 10;
-                    $stockMaximo = 100;
+                    $existeAlm = DB::table('almacen_libro')->where('id_libro', $idLib)->first();
+                    if (!$existeAlm) {
+                        $stockActual = ($idxL % 3 === 0) ? mt_rand(8, 16) : mt_rand(35, 90);
+                        $puntoReorden = 20;
+                        $stockMinimo = 10;
+                        $stockMaximo = 100;
 
-                    $idAlm = DB::table('almacen_libro')->insertGetId([
-                        'id_libro'              => $idLib,
-                        'stock_actual_almacen'  => $stockActual,
-                        'punto_reorden_almacen' => $puntoReorden,
-                        'stock_minimo_almacen'  => $stockMinimo,
-                        'stock_maximo_almacen'  => $stockMaximo,
-                        'created_at'            => now(),
-                        'updated_at'            => now(),
-                    ], 'id_almacen_libro');
+                        $idAlm = (int) DB::table('almacen_libro')->insertGetId([
+                            'id_libro'              => $idLib,
+                            'stock_actual_almacen'  => $stockActual,
+                            'punto_reorden_almacen' => $puntoReorden,
+                            'stock_minimo_almacen'  => $stockMinimo,
+                            'stock_maximo_almacen'  => $stockMaximo,
+                            'estado_almacen'        => 'Activo',
+                            'created_at'            => $now,
+                            'updated_at'            => $now,
+                        ], 'id_almacen_libro');
 
-                    $almacenLibroIds[] = $idAlm;
-
-                    if ($stockActual <= $puntoReorden) {
-                        DB::table('pedido_reposicion')->insert([
-                            'id_almacen_libro'        => $idAlm,
-                            'cantidad_pedido'         => $stockMaximo - $stockActual,
-                            'fecha_pedido'            => Carbon::now()->subDays(rand(1, 4))->toDateString(),
-                            'fecha_recepcion_pedido'  => null,
-                            'estado_pedido'           => 'Pendiente',
-                            'created_at'              => now(),
-                            'updated_at'              => now(),
-                        ]);
+                        if ($stockActual <= $puntoReorden) {
+                            DB::table('pedido_reposicion')->insert([
+                                'id_almacen_libro'       => $idAlm,
+                                'cantidad_pedido'        => $stockMaximo - $stockActual,
+                                'fecha_pedido'           => Carbon::now()->subDays(mt_rand(1, 4))->toDateString(),
+                                'fecha_recepcion_pedido' => null,
+                                'estado_pedido'          => 'Pendiente',
+                                'created_at'             => $now,
+                                'updated_at'             => $now,
+                            ]);
+                        }
+                    } else {
+                        $idAlm = (int) $existeAlm->id_almacen_libro;
                     }
+                    $almacenLibroIds[] = $idAlm;
                 }
+
+                $nivelIds[] = $nivelInfo;
             }
         }
 
+        // 10. Docentes (idempotente)
         $docentesData = [
             ['5849201 LP', 'Fernando', 'Ríos Torrico', '+591 76543210', 'f.rios@ejercito.mil.bo', 'Inglés'],
             ['7120485 LP', 'Carlos', 'Ramos Siles', '+591 71234567', 'c.ramos@ejercito.mil.bo', 'Inglés'],
@@ -300,66 +356,75 @@ class DatabaseSeeder extends Seeder
 
         $docenteIds = [];
         foreach ($docentesData as $doc) {
-            $idDoc = DB::table('docente')->insertGetId([
-                'ci_docente'       => $doc[0],
-                'nombre_docente'   => $doc[1],
-                'apellido_docente' => $doc[2],
-                'telefono_docente' => $doc[3],
-                'email_docente'    => $doc[4],
-                'estado_docente'   => 'Activo',
-                'created_at'       => now(),
-                'updated_at'       => now(),
-            ], 'id_docente');
-
+            DB::table('docente')->updateOrInsert(
+                ['ci_docente' => $doc[0]],
+                [
+                    'nombre_docente'   => $doc[1],
+                    'apellido_docente' => $doc[2],
+                    'telefono_docente' => $doc[3],
+                    'email_docente'    => $doc[4],
+                    'estado_docente'   => 'Activo',
+                    'deleted_at'       => null,
+                    'updated_at'       => $now,
+                    'created_at'       => $now,
+                ]
+            );
+            $idDoc = (int) DB::table('docente')->where('ci_docente', $doc[0])->value('id_docente');
             $docenteIds[] = $idDoc;
 
             $nomIdm = isset($idiomaIds[$doc[5]]) ? $doc[5] : 'Inglés';
-            DB::table('docente_idioma')->insert([
-                'id_docente' => $idDoc,
-                'id_idioma'  => $idiomaIds[$nomIdm]
-            ]);
+            DB::table('docente_idioma')->updateOrInsert(
+                ['id_docente' => $idDoc, 'id_idioma' => $idiomaIds[$nomIdm]],
+                ['id_docente' => $idDoc, 'id_idioma' => $idiomaIds[$nomIdm]]
+            );
         }
 
+        // 11. Paralelos y asignaciones (idempotente)
         $paralelosList = [];
-        $prefijosCodigos = ['ING', 'FRA', 'RUS', 'MAN', 'QUE', 'ALM', 'POR'];
-
         $paraleloCounter = 1;
         foreach ($nivelIds as $nivIdx => $nivInfo) {
-
             for ($p = 1; $p <= 2; $p++) {
-                $codPrefix = substr($nivInfo['idioma'], 0, 3);
-                $codParalelo = sprintf('%s-%d0%d-%s', strtoupper($codPrefix), $nivIdx + 1, $p, ($p === 1 ? 'A' : 'B'));
+                $codPrefix = mb_substr($nivInfo['idioma'], 0, 3, 'UTF-8');
+                $codParalelo = sprintf('%s-%d0%d-%s', mb_strtoupper($codPrefix, 'UTF-8'), $nivIdx + 1, $p, ($p === 1 ? 'A' : 'B'));
 
                 $idAula = $aulaIds[($paraleloCounter) % count($aulaIds)];
                 $idHorario = $horarioIds[($paraleloCounter) % count($horarioIds)];
                 $idMod = $modalidades[($paraleloCounter) % count($modalidades)];
-
-                $idPar = DB::table('paralelo')->insertGetId([
-                    'id_nivel'                   => $nivInfo['id_nivel'],
-                    'id_aula'                    => $idAula,
-                    'id_horario'                 => $idHorario,
-                    'id_modalidad'               => $idMod,
-                    'id_gestion'                 => $idGestion2026,
-                    'codigo_paralelo'            => $codParalelo,
-                    'capacidad_maxima_paralelo'  => 30,
-                    'capacidad_minima_apertura'  => 10,
-                    'estado_paralelo'            => 'Abierto',
-                    'created_at'                 => now(),
-                    'updated_at'                 => now(),
-                ], 'id_paralelo');
-
                 $docenteAsignado = $docenteIds[($paraleloCounter) % count($docenteIds)];
 
-                $diasEnAula = ($paraleloCounter % 3 === 0) ? rand(14, 18) : rand(2, 10);
+                DB::table('paralelo')->updateOrInsert(
+                    ['codigo_paralelo' => $codParalelo],
+                    [
+                        'id_nivel'                  => $nivInfo['id_nivel'],
+                        'id_aula'                   => $idAula,
+                        'id_horario'                => $idHorario,
+                        'id_modalidad'              => $idMod,
+                        'id_gestion'                => $idGestion2026,
+                        'capacidad_maxima_paralelo' => 30,
+                        'capacidad_minima_apertura' => 10,
+                        'estado_paralelo'           => 'Abierto',
+                        'deleted_at'                => null,
+                        'updated_at'                => $now,
+                        'created_at'                => $now,
+                    ]
+                );
+                $idPar = (int) DB::table('paralelo')->where('codigo_paralelo', $codParalelo)->value('id_paralelo');
 
-                DB::table('asignacion_docente_paralelo')->insert([
-                    'id_paralelo'             => $idPar,
-                    'id_docente'              => $docenteAsignado,
-                    'fecha_inicio_asignacion' => Carbon::now()->subDays($diasEnAula)->toDateString(),
-                    'fecha_fin_asignacion'    => null,
-                    'created_at'              => now(),
-                    'updated_at'              => now(),
-                ]);
+                $tieneAsig = DB::table('asignacion_docente_paralelo')
+                    ->where('id_paralelo', $idPar)
+                    ->whereNull('fecha_fin_asignacion')
+                    ->exists();
+                if (!$tieneAsig) {
+                    $diasEnAula = ($paraleloCounter % 3 === 0) ? mt_rand(14, 18) : mt_rand(2, 10);
+                    DB::table('asignacion_docente_paralelo')->insert([
+                        'id_paralelo'             => $idPar,
+                        'id_docente'              => $docenteAsignado,
+                        'fecha_inicio_asignacion' => Carbon::now()->subDays($diasEnAula)->toDateString(),
+                        'fecha_fin_asignacion'    => null,
+                        'created_at'              => $now,
+                        'updated_at'              => $now,
+                    ]);
+                }
 
                 $paralelosList[] = [
                     'id_paralelo'     => $idPar,
@@ -370,39 +435,35 @@ class DatabaseSeeder extends Seeder
                     'libros'          => $nivInfo['libros'],
                     'docente'         => $docenteAsignado,
                 ];
-
                 $paraleloCounter++;
             }
         }
 
+        // 12. Estudiantes, Inscripciones, Evaluaciones y Pagos (idempotente)
         $nombresVarones = [
             'Carlos Fernando', 'Jorge Luis', 'Alejandro René', 'Diego Armando', 'Rodrigo Javier',
             'Marcelo Andrés', 'Cristian Eduardo', 'Alvaro Gonzalo', 'Mauricio David', 'Luis Fernando',
             'Ronald Ariel', 'Oscar Daniel', 'Victor Hugo', 'Gustavo Adolfo', 'Jaime Alberto',
             'Marco Antonio', 'Edgar Ramiro', 'Boris Alexander', 'Franz Walter', 'Nelson Gabriel',
             'Juan Pablo', 'Ignacio Javier', 'Ruben Dario', 'Hernan Gonzalo', 'Cesar Augusto',
-            'Ramiro Antonio', 'Erick Manuel', 'Reynaldo Jesus', 'Felipe Andres', 'Bernardo Jose'
+            'Ramiro Antonio', 'Erick Manuel', 'Reynaldo Jesus', 'Felipe Andres', 'Bernardo Jose',
         ];
-
         $nombresMujeres = [
             'Valentina Sofía', 'Camila Andrea', 'Mariana Lucía', 'Valeria Nicole', 'Gabriela Patricia',
             'Andrea Belén', 'Natalia Jimena', 'Paola Andrea', 'Daniela Isabel', 'Claudia Roxana',
             'Brenda Estefanía', 'Pamela Beatriz', 'Jessica Rossio', 'Cecilia Adriana', 'Fabiola Tatiana',
             'Lorena Patricia', 'Romina Andrea', 'Monica Gisela', 'Adriana Jimena', 'Silvia Veronica',
-            'Viviana Alejandra', 'Patricia Roxana', 'Carla Jimena', 'Rocio Alejandra', 'Lucia Marcela'
+            'Viviana Alejandra', 'Patricia Roxana', 'Carla Jimena', 'Rocio Alejandra', 'Lucia Marcela',
         ];
-
         $apellidosBolivianos = [
             'Mamani', 'Quispe', 'Flores', 'Condori', 'Choque', 'Vargas', 'Rodríguez', 'Gutiérrez',
             'Torrico', 'Blanco', 'Morales', 'Justiniano', 'Banzer', 'Méndez', 'Ríos', 'Daza',
             'Siles', 'Alarcón', 'Pinto', 'Fernández', 'Rojas', 'Chávez', 'Peñaranda', 'Montaño',
             'Escalera', 'Villarroel', 'Aruquipa', 'Limachi', 'Callisaya', 'Quisbert', 'Paz', 'Aguilera',
             'Zambrana', 'Quiroga', 'Alvis', 'Murillo', 'Salazar', 'Maldonado', 'Cabrera', 'Llanos',
-            'Terrazas', 'Serrano', 'Castillo', 'Camacho', 'Delgadillo', 'Guzmán', 'Ortiz', 'Suárez'
+            'Terrazas', 'Serrano', 'Castillo', 'Camacho', 'Delgadillo', 'Guzmán', 'Ortiz', 'Suárez',
         ];
-
         $departamentos = ['LP', 'CB', 'SC', 'OR', 'PT', 'TJ', 'CH', 'BE', 'PA'];
-
         $gradosMilitares = [
             'Capitán de Infantería', 'Capitán de Caballería', 'Capitán de Artillería',
             'Teniente de Comunicaciones', 'Teniente de Ingeniería', 'Teniente de Armas',
@@ -410,9 +471,8 @@ class DatabaseSeeder extends Seeder
             'Mayor de Infantería', 'Mayor del Estado Mayor', 'Teniente Coronel DEM',
             'Suboficial Mayor', 'Suboficial 1ro.', 'Suboficial 2do.', 'Suboficial Inicial',
             'Sargento 1ro.', 'Sargento 2do.', 'Sargento Inicial',
-            'Cadete de 4to Año', 'Cadete de 3er Año'
+            'Cadete de 4to Año', 'Cadete de 3er Año',
         ];
-
         $unidadesMilitares = [
             'Regimiento Colorados de Bolivia (Escolta Presidencial)',
             'Colegio Militar del Ejército Cnl. Gualberto Villarroel',
@@ -425,9 +485,8 @@ class DatabaseSeeder extends Seeder
             'Dirección de Comunicación Social del Ejército',
             'Comando de Educación y Doctrina Militar (CEDMIL)',
             'Regimiento Andino 25 Tocopilla',
-            'Grupo Aéreo de Caza 31'
+            'Grupo Aéreo de Caza 31',
         ];
-
         $direccionesCiviles = [
             'Av. Arce, Edif. Illimani 4B, La Paz',
             'Calle 21 de Calacoto, San Miguel, La Paz',
@@ -441,349 +500,390 @@ class DatabaseSeeder extends Seeder
             'Calle Bolívar #580, Casco Viejo, Santa Cruz',
             'Av. 6 de Agosto #140, Zona Sud, Oruro',
             'Calle Sucre #250, Tarija',
-            'Plaza 25 de Mayo #115, Sucre'
+            'Plaza 25 de Mayo #115, Sucre',
         ];
 
         $totalEstudiantesObjetivo = 450;
         $totalMilitares = 280;
         $totalCiviles = 170;
 
-        $estudianteIds = [];
-        $matriculasGeneradas = [];
+        $reciboSeq = (int) (DB::table('pago')->max('id_pago') ?? 0) + 1;
+        $estudiantesExistentesCount = (int) DB::table('estudiante')->count();
 
-        for ($i = 1; $i <= $totalEstudiantesObjetivo; $i++) {
-            $esMilitar = ($i <= $totalMilitares);
-            $tipoEstudiante = $esMilitar ? 'Militar' : 'Civil';
+        if ($estudiantesExistentesCount < $totalEstudiantesObjetivo) {
+            for ($i = 1; $i <= $totalEstudiantesObjetivo; $i++) {
+                $codigoEie = sprintf('EIE-2026-%05d', $i);
+                $yaEst = DB::table('estudiante')->where('codigo_eie', $codigoEie)->first();
+                if ($yaEst) {
+                    continue;
+                }
 
-            $esVaron = (rand(1, 10) <= 7);
-            $nombre = $esVaron ? $nombresVarones[array_rand($nombresVarones)] : $nombresMujeres[array_rand($nombresMujeres)];
-            $apellidoP = $apellidosBolivianos[array_rand($apellidosBolivianos)];
-            $apellidoM = $apellidosBolivianos[array_rand($apellidosBolivianos)];
-            $apellidoCompleto = "{$apellidoP} {$apellidoM}";
+                $esMilitar = ($i <= $totalMilitares);
+                $tipoEstudiante = $esMilitar ? 'Militar' : 'Civil';
 
-            $depto = $departamentos[array_rand($departamentos)];
-            $ciNumero = rand(3000000, 9999999);
-            $ciEstudiante = "{$ciNumero} {$depto}";
+                $esVaron = (mt_rand(1, 10) <= 7);
+                $nombre = $esVaron ? $nombresVarones[$i % count($nombresVarones)] : $nombresMujeres[$i % count($nombresMujeres)];
+                $apellidoP = $apellidosBolivianos[$i % count($apellidosBolivianos)];
+                $apellidoM = $apellidosBolivianos[($i * 7) % count($apellidosBolivianos)];
+                $apellidoCompleto = "{$apellidoP} {$apellidoM}";
 
-            $anioNac = $esMilitar ? rand(1985, 2004) : rand(1992, 2006);
-            $mesNac = rand(1, 12);
-            $diaNac = rand(1, 28);
-            $fechaNac = sprintf('%04d-%02d-%02d', $anioNac, $mesNac, $diaNac);
+                $depto = $departamentos[$i % count($departamentos)];
+                $ciNumero = 3000000 + ($i * 1013);
+                $ciEstudiante = "{$ciNumero} {$depto}";
 
-            $telefono = '+591 ' . (rand(1, 2) === 1 ? '7' : '6') . rand(1000000, 9999999);
+                $anioNac = $esMilitar ? mt_rand(1985, 2004) : mt_rand(1992, 2006);
+                $fechaNac = sprintf('%04d-%02d-%02d', $anioNac, mt_rand(1, 12), mt_rand(1, 28));
+                $telefono = '+591 ' . (($i % 2 === 0) ? '7' : '6') . str_pad((string) (1000000 + $i * 773), 7, '0', STR_PAD_LEFT);
 
-            $nomSlug = strtolower(substr(str_replace(' ', '', $nombre), 0, 1));
-            $apeSlug = strtolower(str_replace([' ', 'ñ', 'á', 'é', 'í', 'ó', 'ú'], ['', 'n', 'a', 'e', 'i', 'o', 'u'], $apellidoP));
-            $email = $esMilitar ? "{$nomSlug}.{$apeSlug}{$i}@ejercito.mil.bo" : "{$nomSlug}.{$apeSlug}{$i}@gmail.com";
+                $nomSlug = strtolower(substr(str_replace(' ', '', $nombre), 0, 1));
+                $apeSlug = strtolower(str_replace([' ', 'ñ', 'á', 'é', 'í', 'ó', 'ú'], ['', 'n', 'a', 'e', 'i', 'o', 'u'], $apellidoP));
+                $email = $esMilitar ? "{$nomSlug}.{$apeSlug}{$i}@ejercito.mil.bo" : "{$nomSlug}.{$apeSlug}{$i}@gmail.com";
+                $direccion = $esMilitar ? $unidadesMilitares[$i % count($unidadesMilitares)] : $direccionesCiviles[$i % count($direccionesCiviles)];
 
-            $direccion = $esMilitar ? $unidadesMilitares[array_rand($unidadesMilitares)] : $direccionesCiviles[array_rand($direccionesCiviles)];
+                $idEst = (int) DB::table('estudiante')->insertGetId([
+                    'codigo_eie'                  => $codigoEie,
+                    'ci_estudiante'               => $ciEstudiante,
+                    'nombre_estudiante'           => $nombre,
+                    'apellido_estudiante'         => $apellidoCompleto,
+                    'fecha_nacimiento_estudiante' => $fechaNac,
+                    'telefono_estudiante'         => $telefono,
+                    'email_estudiante'            => $email,
+                    'direccion_estudiante'        => $direccion,
+                    'tipo_estudiante'             => $tipoEstudiante,
+                    'created_at'                  => Carbon::now()->subDays(mt_rand(10, 60)),
+                    'updated_at'                  => $now,
+                ], 'id_estudiante');
 
-            $idEst = DB::table('estudiante')->insertGetId([
-                'ci_estudiante'               => $ciEstudiante,
-                'nombre_estudiante'           => $nombre,
-                'apellido_estudiante'         => $apellidoCompleto,
-                'fecha_nacimiento_estudiante' => $fechaNac,
-                'telefono_estudiante'         => $telefono,
-                'email_estudiante'            => $email,
-                'direccion_estudiante'        => $direccion,
-                'tipo_estudiante'             => $tipoEstudiante,
-                'created_at'                  => Carbon::now()->subDays(rand(10, 60)),
-                'updated_at'                  => now(),
-            ], 'id_estudiante');
+                if ($esMilitar) {
+                    $matricula = sprintf('EIE-MIL-2026-%04d', $i);
+                    DB::table('estudiante_militar')->updateOrInsert(
+                        ['id_estudiante' => $idEst],
+                        [
+                            'grado_militar'         => $gradosMilitares[$i % count($gradosMilitares)],
+                            'unidad_militar'        => $unidadesMilitares[$i % count($unidadesMilitares)],
+                            'id_militar_estudiante' => $matricula,
+                            'created_at'            => $now,
+                            'updated_at'            => $now,
+                        ]
+                    );
+                }
 
-            $matricula = '';
-            if ($esMilitar) {
-                $matricula = sprintf('EIE-MIL-2026-%04d', $i);
-                $grado = $gradosMilitares[array_rand($gradosMilitares)];
-                $unidad = $unidadesMilitares[array_rand($unidadesMilitares)];
+                $paraleloElegido = $paralelosList[($i - 1) % count($paralelosList)];
+                $idIns = (int) DB::table('inscripcion')->insertGetId([
+                    'id_estudiante'      => $idEst,
+                    'id_paralelo'        => $paraleloElegido['id_paralelo'],
+                    'fecha_inscripcion'  => Carbon::now()->subDays(mt_rand(15, 45))->toDateString(),
+                    'estado_inscripcion' => 'Activa',
+                    'created_at'         => $now,
+                    'updated_at'         => $now,
+                ], 'id_inscripcion');
 
-                DB::table('estudiante_militar')->insert([
-                    'id_estudiante'         => $idEst,
-                    'grado_militar'         => $grado,
-                    'unidad_militar'        => $unidad,
-                    'id_militar_estudiante' => $matricula,
-                    'created_at'            => now(),
-                    'updated_at'            => now(),
-                ]);
-            } else {
-                $matricula = sprintf('EIE-CIV-2026-%04d', $i);
-            }
+                if (!empty($paraleloElegido['libros'])) {
+                    $idLibroElegido = $paraleloElegido['libros'][0];
+                    $idInsLib = (int) DB::table('inscripcion_libro')->insertGetId([
+                        'id_inscripcion'     => $idIns,
+                        'id_libro'           => $idLibroElegido,
+                        'fecha_inicio_libro' => Carbon::now()->subDays(mt_rand(10, 30))->toDateString(),
+                        'fecha_fin_libro'    => ($i % 3 === 0) ? Carbon::now()->subDays(mt_rand(1, 5))->toDateString() : null,
+                        'estado_libro'       => ($i % 3 === 0) ? 'Aprobado' : 'En curso',
+                        'created_at'         => $now,
+                        'updated_at'         => $now,
+                    ], 'id_inscripcion_libro');
 
-            $estudianteIds[] = [
-                'id_estudiante'   => $idEst,
-                'tipo'            => $tipoEstudiante,
-                'matricula'       => $matricula,
-                'nombre_completo' => "{$nombre} {$apellidoCompleto}",
-            ];
+                    $notaExamen = mt_rand(65, 98);
+                    $notaOral   = mt_rand(70, 100);
+                    $notaPart   = mt_rand(75, 100);
+                    $notaFinal  = round(($notaExamen * 0.8) + ($notaOral * 0.1) + ($notaPart * 0.1), 2);
 
-            $paraleloElegido = $paralelosList[($i - 1) % count($paralelosList)];
+                    DB::table('evaluacion_libro')->updateOrInsert(
+                        ['id_inscripcion_libro' => $idInsLib],
+                        [
+                            'nota_examen_libro'        => $notaExamen,
+                            'nota_defensa_oral'        => $notaOral,
+                            'nota_participacion_libro' => $notaPart,
+                            'nota_final_libro'         => $notaFinal,
+                            'id_docente_calificador'   => $paraleloElegido['docente'],
+                            'fecha_evaluacion_libro'   => Carbon::now()->subDays(mt_rand(1, 10))->toDateString(),
+                            'created_at'               => $now,
+                            'updated_at'               => $now,
+                        ]
+                    );
+                }
 
-            $idIns = DB::table('inscripcion')->insertGetId([
-                'id_estudiante'      => $idEst,
-                'id_paralelo'        => $paraleloElegido['id_paralelo'],
-                'fecha_inscripcion'  => Carbon::now()->subDays(rand(15, 45))->toDateString(),
-                'estado_inscripcion' => 'Activa',
-                'created_at'         => now(),
-                'updated_at'         => now(),
-            ], 'id_inscripcion');
-
-            if (!empty($paraleloElegido['libros'])) {
-                $idLibroElegido = $paraleloElegido['libros'][0];
-
-                $idInsLib = DB::table('inscripcion_libro')->insertGetId([
-                    'id_inscripcion'     => $idIns,
-                    'id_libro'           => $idLibroElegido,
-                    'fecha_inicio_libro' => Carbon::now()->subDays(rand(10, 30))->toDateString(),
-                    'fecha_fin_libro'    => ($i % 3 === 0) ? Carbon::now()->subDays(rand(1, 5))->toDateString() : null,
-                    'estado_libro'       => ($i % 3 === 0) ? 'Aprobado' : 'En curso',
-                    'created_at'         => now(),
-                    'updated_at'         => now(),
-                ], 'id_inscripcion_libro');
-
-                $notaExamen = rand(65, 98);
-                $notaOral = rand(70, 100);
-                $notaPart = rand(75, 100);
-                $notaFinal = round(($notaExamen * 0.8) + ($notaOral * 0.1) + ($notaPart * 0.1), 2);
-
-                DB::table('evaluacion_libro')->insert([
-                    'id_inscripcion_libro'     => $idInsLib,
-                    'nota_examen_libro'        => $notaExamen,
-                    'nota_defensa_oral'        => $notaOral,
-                    'nota_participacion_libro' => $notaPart,
-                    'nota_final_libro'         => $notaFinal,
-                    'id_docente_calificador'   => $paraleloElegido['docente'],
-                    'fecha_evaluacion_libro'   => Carbon::now()->subDays(rand(1, 10))->toDateString(),
-                    'created_at'               => now(),
-                    'updated_at'               => now(),
-                ]);
-            }
-
-            if ($esMilitar) {
-
-                DB::table('pago')->insert([
-                    'id_estudiante' => $idEst,
-                    'id_tipo_pago'  => $idPagoBeca,
-                    'id_inscripcion'=> $idIns,
-                    'id_gestion'    => $idGestion2026,
-                    'id_caja'       => $idCaja1,
-                    'monto_pago'    => 0.00,
-                    'fecha_pago'    => Carbon::now()->subDays(rand(5, 30)),
-                    'created_at'    => now(),
-                    'updated_at'    => now(),
-                ]);
-            } else {
-
-                $cajaCivil = ($i % 2 === 0) ? $idCaja2 : $idCaja3;
-
-                DB::table('pago')->insert([
-                    'id_estudiante' => $idEst,
-                    'id_tipo_pago'  => $idPagoMatricula,
-                    'id_inscripcion'=> $idIns,
-                    'id_gestion'    => $idGestion2026,
-                    'id_caja'       => $cajaCivil,
-                    'monto_pago'    => 280.00,
-                    'fecha_pago'    => Carbon::now()->subDays(rand(5, 30)),
-                    'created_at'    => now(),
-                    'updated_at'    => now(),
-                ]);
-
-                if ($i % 3 === 0) {
+                if ($esMilitar) {
                     DB::table('pago')->insert([
-                        'id_estudiante' => $idEst,
-                        'id_tipo_pago'  => $idPagoLibro,
-                        'id_inscripcion'=> $idIns,
-                        'id_gestion'    => $idGestion2026,
-                        'id_caja'       => $idCaja3,
-                        'monto_pago'    => 150.00,
-                        'fecha_pago'    => Carbon::now()->subDays(rand(2, 20)),
-                        'created_at'    => now(),
-                        'updated_at'    => now(),
+                        'numero_recibo'    => sprintf('REC-2026-%06d', $reciboSeq++),
+                        'id_estudiante'    => $idEst,
+                        'id_tipo_pago'     => $idPagoBeca,
+                        'id_inscripcion'   => $idIns,
+                        'id_gestion'       => $idGestion2026,
+                        'id_caja'          => $idCaja1,
+                        'monto_pago'       => 0.00,
+                        'metodo_pago'      => 'Beca Institucional',
+                        'estado_pago'      => 'EXENTO_BECA',
+                        'observacion_pago' => 'Beca Militar 100% Exenta',
+                        'fecha_pago'       => Carbon::now()->subDays(mt_rand(5, 30)),
+                        'created_at'       => $now,
+                        'updated_at'       => $now,
                     ]);
+                } else {
+                    $cajaCivil = ($i % 2 === 0) ? $idCaja2 : $idCaja3;
+                    DB::table('pago')->insert([
+                        'numero_recibo'    => sprintf('REC-2026-%06d', $reciboSeq++),
+                        'id_estudiante'    => $idEst,
+                        'id_tipo_pago'     => $idPagoMatricula,
+                        'id_inscripcion'   => $idIns,
+                        'id_gestion'       => $idGestion2026,
+                        'id_caja'          => $cajaCivil,
+                        'monto_pago'       => 280.00,
+                        'metodo_pago'      => ($i % 3 === 0) ? 'QR / Transferencia' : 'Efectivo',
+                        'estado_pago'      => 'PAGADO',
+                        'observacion_pago' => 'Matrícula regular gestión 2026',
+                        'fecha_pago'       => Carbon::now()->subDays(mt_rand(5, 30)),
+                        'created_at'       => $now,
+                        'updated_at'       => $now,
+                    ]);
+
+                    if ($i % 3 === 0) {
+                        DB::table('pago')->insert([
+                            'numero_recibo'    => sprintf('REC-2026-%06d', $reciboSeq++),
+                            'id_estudiante'    => $idEst,
+                            'id_tipo_pago'     => $idPagoLibro,
+                            'id_inscripcion'   => $idIns,
+                            'id_gestion'       => $idGestion2026,
+                            'id_caja'          => $idCaja3,
+                            'monto_pago'       => 150.00,
+                            'metodo_pago'      => 'Efectivo',
+                            'estado_pago'      => 'PAGADO',
+                            'observacion_pago' => 'Adquisición de texto oficial en ventanilla',
+                            'fecha_pago'       => Carbon::now()->subDays(mt_rand(2, 20)),
+                            'created_at'       => $now,
+                            'updated_at'       => $now,
+                        ]);
+                    }
                 }
             }
         }
 
-        $horaBase = Carbon::today()->setHour(8)->setMinute(0)->setSecond(0);
-
-        for ($f = 1; $f <= 440; $f++) {
-            $esHoy = ($f >= 400);
-            $fechaFicha = $esHoy
-                ? $horaBase->copy()->addMinutes(($f - 400) * 8)
-                : Carbon::now()->subDays(rand(1, 40))->setHour(rand(8, 16))->setMinute(rand(0, 59));
-
-            $esperaMin = rand(3, 15);
-            $servicioMin = rand(4, 18);
-            $idEstRandom = $estudianteIds[($f - 1) % count($estudianteIds)]['id_estudiante'];
-            $idCajaRandom = $cajas[array_rand($cajas)];
-
-            DB::table('ficha_atencion')->insert([
-                'id_caja'                    => $idCajaRandom,
-                'id_estudiante'              => $idEstRandom,
-                'numero_ficha'               => 100 + $f,
-                'hora_llegada_ficha'         => $fechaFicha,
-                'hora_inicio_atencion_ficha' => $fechaFicha->copy()->addMinutes($esperaMin),
-                'hora_fin_atencion_ficha'    => $fechaFicha->copy()->addMinutes($esperaMin + $servicioMin),
-                'estado_ficha'               => 'Atendida',
-                'created_at'                 => $fechaFicha,
-                'updated_at'                 => $fechaFicha->copy()->addMinutes($esperaMin + $servicioMin),
+        // Asegurar que ningún pago existente quede con columnas operativas en NULL
+        $pagosIncompletos = DB::table('pago')
+            ->whereNull('numero_recibo')
+            ->orWhereNull('metodo_pago')
+            ->orWhereNull('estado_pago')
+            ->orWhereNull('observacion_pago')
+            ->get(['id_pago', 'monto_pago', 'fecha_pago', 'numero_recibo', 'metodo_pago', 'estado_pago', 'observacion_pago']);
+        foreach ($pagosIncompletos as $p) {
+            $esBeca = ((float) $p->monto_pago) <= 0.0;
+            DB::table('pago')->where('id_pago', $p->id_pago)->update([
+                'numero_recibo'    => $p->numero_recibo ?: sprintf('REC-2026-%06d', (int) $p->id_pago),
+                'metodo_pago'      => $p->metodo_pago ?: ($esBeca ? 'Beca Institucional' : 'Efectivo'),
+                'estado_pago'      => $p->estado_pago ?: ($esBeca ? 'EXENTO_BECA' : 'PAGADO'),
+                'observacion_pago' => trim((string) ($p->observacion_pago ?? '')) !== ''
+                    ? $p->observacion_pago
+                    : ($esBeca ? 'Beca Militar 100% Exenta' : 'Pago regular registrado en ventanilla'),
             ]);
         }
 
-        for ($f = 441; $f <= 450; $f++) {
-            $llegada = Carbon::now()->subMinutes((451 - $f) * 4);
-            $idEstRandom = $estudianteIds[($f - 1) % count($estudianteIds)]['id_estudiante'];
+        // 13. Fichas de atención (idempotente)
+        $allEstIds = DB::table('estudiante')->orderBy('id_estudiante')->pluck('id_estudiante')->all();
+        if (!empty($allEstIds) && DB::table('ficha_atencion')->count() < 450) {
+            $horaBase = Carbon::today()->setHour(8)->setMinute(0)->setSecond(0);
+            $existentesFichas = (int) DB::table('ficha_atencion')->count();
 
-            DB::table('ficha_atencion')->insert([
-                'id_caja'                    => null,
-                'id_estudiante'              => $idEstRandom,
-                'numero_ficha'               => 100 + $f,
-                'hora_llegada_ficha'         => $llegada,
-                'hora_inicio_atencion_ficha' => null,
-                'hora_fin_atencion_ficha'    => null,
-                'estado_ficha'               => 'En espera',
-                'created_at'                 => $llegada,
-                'updated_at'                 => $llegada,
-            ]);
+            for ($f = $existentesFichas + 1; $f <= 440; $f++) {
+                $esHoy = ($f >= 400);
+                $fechaFicha = $esHoy
+                    ? $horaBase->copy()->addMinutes(($f - 400) * 8)
+                    : Carbon::now()->subDays(mt_rand(1, 40))->setHour(mt_rand(8, 16))->setMinute(mt_rand(0, 59));
+
+                $esperaMin = mt_rand(3, 15);
+                $servicioMin = mt_rand(4, 18);
+                $idEstRandom = $allEstIds[($f - 1) % count($allEstIds)];
+                $idCajaRandom = $cajas[$f % count($cajas)];
+
+                DB::table('ficha_atencion')->insert([
+                    'id_caja'                    => $idCajaRandom,
+                    'id_estudiante'              => $idEstRandom,
+                    'numero_ficha'               => 100 + $f,
+                    'hora_llegada_ficha'         => $fechaFicha,
+                    'hora_inicio_atencion_ficha' => $fechaFicha->copy()->addMinutes($esperaMin),
+                    'hora_fin_atencion_ficha'    => $fechaFicha->copy()->addMinutes($esperaMin + $servicioMin),
+                    'estado_ficha'               => 'Atendida',
+                    'created_at'                 => $fechaFicha,
+                    'updated_at'                 => $fechaFicha->copy()->addMinutes($esperaMin + $servicioMin),
+                ]);
+            }
+
+            for ($f = max(441, $existentesFichas + 1); $f <= 450; $f++) {
+                $llegada = Carbon::now()->subMinutes((451 - $f) * 4);
+                $idEstRandom = $allEstIds[($f - 1) % count($allEstIds)];
+
+                DB::table('ficha_atencion')->insert([
+                    'id_caja'                    => $idCaja1,
+                    'id_estudiante'              => $idEstRandom,
+                    'numero_ficha'               => 100 + $f,
+                    'hora_llegada_ficha'         => $llegada,
+                    'hora_inicio_atencion_ficha' => null,
+                    'hora_fin_atencion_ficha'    => null,
+                    'estado_ficha'               => 'En espera',
+                    'created_at'                 => $llegada,
+                    'updated_at'                 => $llegada,
+                ]);
+            }
         }
 
-        $motivosEntrada = [
-            'Adquisición oficial según Orden de Compra CEDMIL',
-            'Reabastecimiento trimestral Editorial Militar EIE',
-            'Donación bibliográfica Cooperación Militar Internacional',
-            'Recepción de lote de reposición ROP'
-        ];
-        $motivosSalida = [
-            'Dotación reglamentaria a estudiante militar becado',
-            'Venta directa en ventanilla a estudiante civil',
-            'Entrega curricular a docente para material de aula',
-            'Despacho de textos para inicio de módulo académico'
-        ];
+        // 14. Movimientos de almacén (idempotente)
+        if (!empty($almacenLibroIds) && !empty($paralelosList) && DB::table('movimiento_almacen')->count() < 450) {
+            $motivosEntrada = [
+                'Adquisición oficial según Orden de Compra CEDMIL',
+                'Reabastecimiento trimestral Editorial Militar EIE',
+                'Donación bibliográfica Cooperación Militar Internacional',
+                'Recepción de lote de reposición ROP',
+            ];
+            $motivosSalida = [
+                'Dotación reglamentaria a estudiante militar becado',
+                'Venta directa en ventanilla a estudiante civil',
+                'Entrega curricular a docente para material de aula',
+                'Despacho de textos para inicio de módulo académico',
+            ];
+            $existentesMov = (int) DB::table('movimiento_almacen')->count();
+            for ($m = $existentesMov + 1; $m <= 450; $m++) {
+                $esEntrada = ($m % 4 === 0);
+                $idAlmElegido = $almacenLibroIds[$m % count($almacenLibroIds)];
+                $idParaleloElegido = $paralelosList[$m % count($paralelosList)]['id_paralelo'];
+                $fechaMov = Carbon::now()->subDays(mt_rand(1, 45))->setHour(mt_rand(8, 17))->setMinute(mt_rand(0, 59));
 
-        for ($m = 1; $m <= 450; $m++) {
-            $esEntrada = ($m % 4 === 0);
-            $idAlmElegido = $almacenLibroIds[array_rand($almacenLibroIds)];
-            $idParaleloElegido = $paralelosList[array_rand($paralelosList)]['id_paralelo'];
-            $fechaMov = Carbon::now()->subDays(rand(1, 45))->setHour(rand(8, 17))->setMinute(rand(0, 59));
-
-            DB::table('movimiento_almacen')->insert([
-                'id_almacen_libro'    => $idAlmElegido,
-                'id_paralelo'         => $esEntrada ? null : $idParaleloElegido,
-                'tipo_movimiento'     => $esEntrada ? 'Entrada' : 'Salida',
-                'cantidad_movimiento' => $esEntrada ? rand(20, 60) : rand(1, 5),
-                'fecha_movimiento'    => $fechaMov,
-                'motivo_movimiento'   => $esEntrada ? $motivosEntrada[array_rand($motivosEntrada)] : $motivosSalida[array_rand($motivosSalida)],
-                'created_at'          => $fechaMov,
-                'updated_at'          => $fechaMov,
-            ]);
+                DB::table('movimiento_almacen')->insert([
+                    'id_almacen_libro'    => $idAlmElegido,
+                    'id_paralelo'         => $esEntrada ? null : $idParaleloElegido,
+                    'tipo_movimiento'     => $esEntrada ? 'Entrada' : 'Salida',
+                    'cantidad_movimiento' => $esEntrada ? mt_rand(20, 60) : mt_rand(1, 5),
+                    'fecha_movimiento'    => $fechaMov,
+                    'motivo_movimiento'   => $esEntrada ? $motivosEntrada[$m % count($motivosEntrada)] : $motivosSalida[$m % count($motivosSalida)],
+                    'created_at'          => $fechaMov,
+                    'updated_at'          => $fechaMov,
+                ]);
+            }
         }
 
+        // 15. Usuarios base con roles canónicos estandarizados (idempotente)
         $passwordHash = Hash::make('Password123!');
+        $primerEstudianteId = DB::table('estudiante')->orderBy('id_estudiante')->value('id_estudiante');
 
-        $idUserAdmin = DB::table('usuario')->insertGetId([
-            'nombre_usuario'        => 'Cnl. DAEN. Roberto Méndez Silva',
-            'email_usuario'         => 'admin.mendez@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Admin',
-            'id_docente'            => null,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subHours(1),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ], 'id_usuario');
+        $usuariosBase = [
+            [
+                'nombre_usuario' => 'Cnl. DAEN. Roberto Méndez Silva',
+                'email_usuario'  => 'admin.mendez@ejercito.mil.bo',
+                'rol_usuario'    => 'ADMIN',
+                'id_docente'     => null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Tcnl. DEM. Hugo Banzer Rivera',
+                'email_usuario'  => 'jef.banzer@ejercito.mil.bo',
+                'rol_usuario'    => 'JEFE_ACADEMICO',
+                'id_docente'     => null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Cap. Fernando Ríos Torrico',
+                'email_usuario'  => 'doc.rios@ejercito.mil.bo',
+                'rol_usuario'    => 'DOCENTE',
+                'id_docente'     => $docenteIds[0] ?? null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Sgto. 1ro. Patricia Morales Guzmán',
+                'email_usuario'  => 'sec.morales@ejercito.mil.bo',
+                'rol_usuario'    => 'SECRETARIA',
+                'id_docente'     => null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Sof. My. David Choquehuanca',
+                'email_usuario'  => 'caj.choquehuanca@ejercito.mil.bo',
+                'rol_usuario'    => 'CAJERO',
+                'id_docente'     => null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Sgto. 2do. Marcelo Justiniano',
+                'email_usuario'  => 'alm.justiniano@ejercito.mil.bo',
+                'rol_usuario'    => 'ALMACENERO',
+                'id_docente'     => null,
+                'id_estudiante'  => null,
+            ],
+            [
+                'nombre_usuario' => 'Cad. Carlos Fernando Mamani',
+                'email_usuario'  => 'est.mamani@ejercito.mil.bo',
+                'rol_usuario'    => 'ESTUDIANTE',
+                'id_docente'     => null,
+                'id_estudiante'  => $primerEstudianteId,
+            ],
+        ];
 
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Tcnl. DEM. Hugo Banzer Rivera',
-            'email_usuario'         => 'jef.banzer@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'JefeAcademico',
-            'id_docente'            => null,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subHours(2),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
+        foreach ($usuariosBase as $u) {
+            DB::table('usuario')->updateOrInsert(
+                ['email_usuario' => $u['email_usuario']],
+                [
+                    'nombre_usuario'        => $u['nombre_usuario'],
+                    'password_usuario'      => $passwordHash,
+                    'rol_usuario'           => $u['rol_usuario'],
+                    'id_docente'            => $u['id_docente'],
+                    'id_estudiante'         => $u['id_estudiante'],
+                    'estado_usuario'        => 'Activo',
+                    'ultimo_acceso_usuario' => $now,
+                    'updated_at'            => $now,
+                    'created_at'            => $now,
+                ]
+            );
+        }
 
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Cap. Fernando Ríos Torrico',
-            'email_usuario'         => 'doc.rios@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Docente',
-            'id_docente'            => $docenteIds[0],
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subHours(3),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
+        // Normalizar roles heredados en la tabla usuario si existieran
+        $todosUsuarios = DB::table('usuario')->select(['id_usuario', 'rol_usuario'])->get();
+        foreach ($todosUsuarios as $uRow) {
+            $clean = strtoupper(str_replace(['_', ' ', '-'], '', trim((string) $uRow->rol_usuario)));
+            $norm = match ($clean) {
+                'ADMIN', 'ADMINISTRADOR' => 'ADMIN',
+                'JEFEACADEMICO'          => 'JEFE_ACADEMICO',
+                'DOCENTE'                => 'DOCENTE',
+                'SECRETARIA'             => 'SECRETARIA',
+                'CAJERO'                 => 'CAJERO',
+                'ALMACENERO'             => 'ALMACENERO',
+                'ESTUDIANTE'             => 'ESTUDIANTE',
+                default                  => 'ESTUDIANTE',
+            };
+            if ($uRow->rol_usuario !== $norm) {
+                DB::table('usuario')->where('id_usuario', $uRow->id_usuario)->update(['rol_usuario' => $norm]);
+            }
+        }
 
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Sgto. 1ro. Patricia Morales Guzmán',
-            'email_usuario'         => 'sec.morales@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Secretaria',
-            'id_docente'            => null,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subMinutes(20),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
+        $idUserAdmin = (int) DB::table('usuario')->where('email_usuario', 'admin.mendez@ejercito.mil.bo')->value('id_usuario');
 
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Sof. My. David Choquehuanca',
-            'email_usuario'         => 'caj.choquehuanca@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Cajero',
-            'id_docente'            => null,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subMinutes(15),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
-
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Sgto. 2do. Marcelo Justiniano',
-            'email_usuario'         => 'alm.justiniano@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Almacenero',
-            'id_docente'            => null,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subMinutes(30),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
-
-        DB::table('usuario')->insert([
-            'nombre_usuario'        => 'Cad. Carlos Fernando Mamani',
-            'email_usuario'         => 'est.mamani@ejercito.mil.bo',
-            'password_usuario'      => $passwordHash,
-            'rol_usuario'           => 'Estudiante',
-            'id_docente'            => null,
-            'id_estudiante'         => 11,
-            'estado_usuario'        => 'Activo',
-            'ultimo_acceso_usuario' => Carbon::now()->subMinutes(10),
-            'created_at'            => now(),
-            'updated_at'            => now(),
-        ]);
-
-        DB::table('log_auditoria')->insert([
-            'id_usuario'           => $idUserAdmin,
-            'accion_log'           => 'SEED_COMPLETE_450_5FN',
-            'tabla_afectada_log'   => 'sistema',
-            'registro_id_log'      => null,
-            'datos_anteriores_log' => null,
-            'datos_nuevos_log'     => json_encode([
-                'version'              => '2.4.0',
-                'gestion'              => 2026,
-                'total_estudiantes'    => $totalEstudiantesObjetivo,
-                'militares'            => $totalMilitares,
-                'civiles'              => $totalCiviles,
-                'paralelos'            => count($paralelosList),
-                'docentes'             => count($docenteIds),
-                'normalizacion'        => '5FN',
-            ]),
-            'ip_origen_log'        => '127.0.0.1',
-            'created_at'           => now(),
-            'updated_at'           => now(),
-        ]);
+        if (!DB::table('log_auditoria')->where('accion_log', 'SEED_COMPLETE_450_5FN')->exists()) {
+            DB::table('log_auditoria')->insert([
+                'id_usuario'           => $idUserAdmin,
+                'accion_log'           => 'SEED_COMPLETE_450_5FN',
+                'tabla_afectada_log'   => 'sistema',
+                'registro_id_log'      => null,
+                'datos_anteriores_log' => null,
+                'datos_nuevos_log'     => json_encode([
+                    'version'           => '2.5.0',
+                    'gestion'           => 2026,
+                    'total_estudiantes' => $totalEstudiantesObjetivo,
+                    'militares'         => $totalMilitares,
+                    'civiles'           => $totalCiviles,
+                    'paralelos'         => count($paralelosList),
+                    'docentes'          => count($docenteIds),
+                    'normalizacion'     => '5FN',
+                ]),
+                'modulo_log'           => 'sistema',
+                'nivel_log'            => 'INFO',
+                'ip_origen_log'        => '127.0.0.1',
+                'created_at'           => $now,
+                'updated_at'           => $now,
+            ]);
+        }
 
         $this->call(PersonalAdministrativoSeeder::class);
     }

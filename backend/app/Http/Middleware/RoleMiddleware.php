@@ -12,13 +12,14 @@ class RoleMiddleware
     {
         $clean = strtoupper(str_replace(['_', ' ', '-'], '', trim((string) $rol)));
         return match ($clean) {
-            'ADMIN', 'ADMINISTRADOR', 'SECRETARIA' => 'ADMIN',
-            'JEFEACADEMICO'                        => 'JEFE_ACADEMICO',
-            'DOCENTE'                              => 'DOCENTE',
-            'CAJERO'                               => 'CAJERO',
-            'ALMACENERO'                           => 'ALMACENERO',
-            'ESTUDIANTE'                           => 'ESTUDIANTE',
-            default                                => strtoupper(trim((string) $rol)),
+            'ADMIN', 'ADMINISTRADOR' => 'ADMIN',
+            'JEFEACADEMICO'          => 'JEFE_ACADEMICO',
+            'DOCENTE'                => 'DOCENTE',
+            'SECRETARIA'             => 'SECRETARIA',
+            'CAJERO'                 => 'CAJERO',
+            'ALMACENERO'             => 'ALMACENERO',
+            'ESTUDIANTE'             => 'ESTUDIANTE',
+            default                  => strtoupper(trim((string) $rol)),
         };
     }
 

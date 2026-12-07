@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -58,26 +59,70 @@ return new class extends Migration
                 $table->string('accion_log', 100);
                 $table->string('tabla_afectada_log', 80)->nullable();
                 $table->unsignedBigInteger('registro_id_log')->nullable();
+                $table->json('datos_anteriores_log')->nullable();
+                $table->json('datos_nuevos_log')->nullable();
                 $table->string('ip_origen_log', 45)->nullable();
-                $table->json('detalles_log')->nullable();
+                $table->jsonb('detalles_log')->nullable();
                 $table->timestamps();
 
-                $table->foreign('id_usuario')->references('id_usuario')->on('usuario')->onDelete('set null');
+                $table->foreign('id_usuario')->references('id_usuario')->on('usuario')->onDelete('set null')->onUpdate('cascade');
                 $table->index(['modulo_log', 'nivel_log']);
                 $table->index(['created_at']);
             });
         } else {
             Schema::table('log_auditoria', function (Blueprint $table) {
+                if (!Schema::hasColumn('log_auditoria', 'id_usuario')) {
+                    $table->unsignedBigInteger('id_usuario')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'accion_log')) {
+                    $table->string('accion_log', 100)->default('EVENTO');
+                }
+                if (!Schema::hasColumn('log_auditoria', 'tabla_afectada_log')) {
+                    $table->string('tabla_afectada_log', 80)->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'registro_id_log')) {
+                    $table->unsignedBigInteger('registro_id_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'datos_anteriores_log')) {
+                    $table->json('datos_anteriores_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'datos_nuevos_log')) {
+                    $table->json('datos_nuevos_log')->nullable();
+                }
                 if (!Schema::hasColumn('log_auditoria', 'modulo_log')) {
                     $table->string('modulo_log', 50)->nullable();
                 }
                 if (!Schema::hasColumn('log_auditoria', 'nivel_log')) {
                     $table->string('nivel_log', 20)->default('INFO');
                 }
+                if (!Schema::hasColumn('log_auditoria', 'ip_origen_log')) {
+                    $table->string('ip_origen_log', 45)->nullable();
+                }
                 if (!Schema::hasColumn('log_auditoria', 'detalles_log')) {
-                    $table->json('detalles_log')->nullable();
+                    $table->jsonb('detalles_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'created_at')) {
+                    $table->timestamp('created_at')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'updated_at')) {
+                    $table->timestamp('updated_at')->nullable();
                 }
             });
+
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement("
+                    DO $$
+                    BEGIN
+                        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'log_auditoria_id_usuario_foreign') THEN
+                            ALTER TABLE log_auditoria
+                            ADD CONSTRAINT log_auditoria_id_usuario_foreign
+                            FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
+                            ON UPDATE CASCADE ON DELETE SET NULL;
+                        END IF;
+                    END
+                    $$;
+                ");
+            }
         }
     }
 

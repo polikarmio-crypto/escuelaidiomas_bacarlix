@@ -1,7 +1,9 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -103,15 +105,73 @@ return new class extends Migration
         DB::statement("CREATE INDEX IF NOT EXISTS idx_pago_inscripcion ON pago (id_inscripcion)");
         DB::statement("CREATE INDEX IF NOT EXISTS idx_pago_tipo_pago ON pago (id_tipo_pago)");
 
+        // Blindaje previo: asegurar tablas cache/cache_locks y todas las columnas de log_auditoria ANTES de crear fn_auditoria_bd()
+        if (!Schema::hasTable('cache')) {
+            Schema::create('cache', function (Blueprint $table) {
+                $table->string('key')->primary();
+                $table->mediumText('value');
+                $table->integer('expiration');
+            });
+        }
+        if (!Schema::hasTable('cache_locks')) {
+            Schema::create('cache_locks', function (Blueprint $table) {
+                $table->string('key')->primary();
+                $table->string('owner');
+                $table->integer('expiration');
+            });
+        }
+        if (Schema::hasTable('log_auditoria')) {
+            Schema::table('log_auditoria', function (Blueprint $table) {
+                if (!Schema::hasColumn('log_auditoria', 'id_usuario')) {
+                    $table->unsignedBigInteger('id_usuario')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'accion_log')) {
+                    $table->string('accion_log', 100)->default('EVENTO');
+                }
+                if (!Schema::hasColumn('log_auditoria', 'tabla_afectada_log')) {
+                    $table->string('tabla_afectada_log', 80)->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'registro_id_log')) {
+                    $table->unsignedBigInteger('registro_id_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'datos_anteriores_log')) {
+                    $table->json('datos_anteriores_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'datos_nuevos_log')) {
+                    $table->json('datos_nuevos_log')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'modulo_log')) {
+                    $table->string('modulo_log', 50)->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'nivel_log')) {
+                    $table->string('nivel_log', 20)->default('INFO');
+                }
+                if (!Schema::hasColumn('log_auditoria', 'ip_origen_log')) {
+                    $table->string('ip_origen_log', 45)->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'created_at')) {
+                    $table->timestamp('created_at')->nullable();
+                }
+                if (!Schema::hasColumn('log_auditoria', 'updated_at')) {
+                    $table->timestamp('updated_at')->nullable();
+                }
+            });
+        }
+
         DB::statement("
             CREATE OR REPLACE FUNCTION fn_auditoria_bd()
             RETURNS TRIGGER AS $$
             DECLARE
                 v_reg_id BIGINT;
+                v_user_id BIGINT;
+                v_ip VARCHAR(45);
                 v_accion VARCHAR(50);
                 v_ant JSON;
                 v_nue JSON;
             BEGIN
+                v_user_id := NULLIF(current_setting('app.current_user_id', true), '')::BIGINT;
+                v_ip := COALESCE(NULLIF(current_setting('app.current_ip', true), ''), '127.0.0.1');
+
                 IF (TG_OP = 'INSERT') THEN
                     v_accion := 'INSERT';
                     v_ant := NULL;
@@ -148,6 +208,7 @@ return new class extends Migration
                 END IF;
 
                 INSERT INTO log_auditoria (
+                    id_usuario,
                     accion_log,
                     tabla_afectada_log,
                     registro_id_log,
@@ -155,9 +216,11 @@ return new class extends Migration
                     datos_nuevos_log,
                     modulo_log,
                     nivel_log,
+                    ip_origen_log,
                     created_at,
                     updated_at
                 ) VALUES (
+                    v_user_id,
                     v_accion,
                     TG_TABLE_NAME,
                     v_reg_id,
@@ -165,6 +228,7 @@ return new class extends Migration
                     v_nue,
                     'TRIGGER_BD',
                     'INFO',
+                    v_ip,
                     NOW(),
                     NOW()
                 );

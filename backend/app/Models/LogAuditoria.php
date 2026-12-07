@@ -21,6 +21,12 @@ class LogAuditoria extends Model
         'detalles_log',
     ];
 
+    protected $hidden = [
+        'ip_origen_log',
+        'datos_anteriores_log',
+        'datos_nuevos_log',
+    ];
+
     protected $casts = [
         'detalles_log' => 'array',
     ];

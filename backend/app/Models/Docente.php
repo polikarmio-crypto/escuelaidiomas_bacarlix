@@ -20,6 +20,12 @@ class Docente extends Model
         'estado_docente',
     ];
 
+    protected $hidden = [
+        'deleted_at',
+        'created_at',
+        'updated_at',
+    ];
+
     public function idiomas()
     {
         return $this->belongsToMany(Idioma::class, 'docente_idioma', 'id_docente', 'id_idioma');

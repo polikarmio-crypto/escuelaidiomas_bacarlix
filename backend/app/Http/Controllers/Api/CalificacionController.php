@@ -54,7 +54,6 @@ class CalificacionController extends Controller
                 'estudiante.codigo_eie',
                 'estudiante.nombre_estudiante',
                 'estudiante.apellido_estudiante',
-                'estudiante.ci_estudiante',
                 'estudiante.tipo_estudiante',
                 'estudiante_militar.grado_militar'
             )
@@ -65,7 +64,6 @@ class CalificacionController extends Controller
                 estudiante.codigo_eie,
                 estudiante.nombre_estudiante,
                 estudiante.apellido_estudiante,
-                estudiante.ci_estudiante,
                 estudiante.tipo_estudiante,
                 estudiante_militar.grado_militar,
                 ROUND(AVG(evaluacion_libro.nota_final_libro)::numeric, 2) as promedio
@@ -96,7 +94,6 @@ class CalificacionController extends Controller
                 'id_estudiante'   => $estId,
                 'codigo_eie'      => $row->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
                 'nombre_completo' => "{$row->nombre_estudiante} {$row->apellido_estudiante}",
-                'ci'              => $row->ci_estudiante,
                 'tipo'            => $row->tipo_estudiante,
                 'grado_militar'   => $row->grado_militar,
                 'promedio'        => (float) $row->promedio,
@@ -138,7 +135,7 @@ class CalificacionController extends Controller
             ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo'])
             ->where('id_paralelo', $idParalelo)
             ->with([
-                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar',
                 'librosAvance' => function ($q) {
                     $q->select(['id_inscripcion_libro', 'id_inscripcion', 'id_libro', 'estado_libro'])
@@ -174,8 +171,9 @@ class CalificacionController extends Controller
                 'id_inscripcion' => $ins->id_inscripcion,
                 'estudiante' => [
                     'id_estudiante'         => $estId,
+                    'codigo_eie'            => $ins->estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
                     'nombre_completo'       => "{$ins->estudiante->nombre_estudiante} {$ins->estudiante->apellido_estudiante}",
-                    'ci'                    => $ins->estudiante->ci_estudiante,
+                    'ci'                    => $ins->estudiante->codigo_eie ?: sprintf('EIE-%s-%05d', date('Y'), $estId),
                     'tipo'                  => $ins->estudiante->tipo_estudiante,
                     'grado_militar'         => $ins->estudiante->militar ? $ins->estudiante->militar->grado_militar : null,
                     'es_mejor_promedio'     => !empty($honores),

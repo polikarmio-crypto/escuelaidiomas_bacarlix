@@ -8,6 +8,7 @@ use App\Models\Paralelo;
 use App\Models\AsignacionDocenteParalelo;
 use App\Models\Gestion;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -63,38 +64,54 @@ class ParaleloController extends Controller
             });
         }
 
-        $paralelos = $query->orderBy('id_paralelo')->get()->map(function ($p) {
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('codigo_paralelo', 'ilike', "%{$search}%")
+                    ->orWhereHas('nivel', fn ($n) => $n->where('nombre_nivel', 'ilike', "%{$search}%"))
+                    ->orWhereHas('nivel.programa.idioma', fn ($i) => $i->where('nombre_idioma', 'ilike', "%{$search}%"))
+                    ->orWhereHas('aula', fn ($a) => $a->where('nombre_aula', 'ilike', "%{$search}%"))
+                    ->orWhereHas('docenteActual.docente', function ($d) use ($search) {
+                        $d->where('nombre_docente', 'ilike', "%{$search}%")
+                          ->orWhere('apellido_docente', 'ilike', "%{$search}%");
+                    });
+            });
+        }
+
+        $query->orderBy('id_paralelo');
+
+        $paginated = BatchPaginator::paginate($query, $request, function ($p) {
             $docenteAsignado = $p->docenteActual;
             $inscritos = (int) ($p->inscritos_activos_count ?? 0);
             $capMax = $p->capacidad_maxima_paralelo;
             $capEfectiva = ((int) ($capMax ?? 30)) > 0 ? (int) $capMax : 30;
 
             return [
-                'id_paralelo' => $p->id_paralelo,
-                'codigo_paralelo' => $p->codigo_paralelo,
-                'idioma' => $p->nivel && $p->nivel->programa && $p->nivel->programa->idioma ? $p->nivel->programa->idioma->nombre_idioma : 'Inglés',
-                'id_idioma' => $p->nivel && $p->nivel->programa ? $p->nivel->programa->id_idioma : 1,
-                'programa' => $p->nivel && $p->nivel->programa ? $p->nivel->programa->nombre_programa : 'Plan de Idioma Inglés',
-                'nivel' => $p->nivel ? $p->nivel->nombre_nivel : 'Básico',
-                'aula' => $p->aula ? $p->aula->nombre_aula : 'Aula General',
-                'horario' => $p->horario ? "{$p->horario->hora_inicio_horario} - {$p->horario->hora_fin_horario}" : 'Horario Regular',
-                'modalidad' => $p->modalidad ? $p->modalidad->nombre_modalidad : 'Presencial',
-                'docente_actual' => $docenteAsignado && $docenteAsignado->docente ? "{$docenteAsignado->docente->nombre_docente} {$docenteAsignado->docente->apellido_docente}" : 'Sin docente asignado',
-                'id_docente_actual' => ($docenteAsignado && $docenteAsignado->docente) ? $docenteAsignado->docente->id_docente : null,
-                'dias_en_aula' => $docenteAsignado ? $docenteAsignado->dias_en_aula : 0,
-                'inscritos' => $inscritos,
-                'inscripciones_count' => $inscritos,
-                'capacidad_maxima' => $capMax,
+                'id_paralelo'               => $p->id_paralelo,
+                'codigo_paralelo'           => $p->codigo_paralelo,
+                'idioma'                    => $p->nivel && $p->nivel->programa && $p->nivel->programa->idioma ? $p->nivel->programa->idioma->nombre_idioma : 'Inglés',
+                'id_idioma'                 => $p->nivel && $p->nivel->programa ? $p->nivel->programa->id_idioma : 1,
+                'programa'                  => $p->nivel && $p->nivel->programa ? $p->nivel->programa->nombre_programa : 'Plan de Idioma Inglés',
+                'nivel'                     => $p->nivel ? $p->nivel->nombre_nivel : 'Básico',
+                'aula'                      => $p->aula ? $p->aula->nombre_aula : 'Aula General',
+                'horario'                   => $p->horario ? "{$p->horario->hora_inicio_horario} - {$p->horario->hora_fin_horario}" : 'Horario Regular',
+                'modalidad'                 => $p->modalidad ? $p->modalidad->nombre_modalidad : 'Presencial',
+                'docente_actual'            => $docenteAsignado && $docenteAsignado->docente ? "{$docenteAsignado->docente->nombre_docente} {$docenteAsignado->docente->apellido_docente}" : 'Sin docente asignado',
+                'id_docente_actual'         => ($docenteAsignado && $docenteAsignado->docente) ? $docenteAsignado->docente->id_docente : null,
+                'dias_en_aula'              => $docenteAsignado ? $docenteAsignado->dias_en_aula : 0,
+                'inscritos'                 => $inscritos,
+                'inscripciones_count'       => $inscritos,
+                'capacidad_maxima'          => $capMax,
                 'capacidad_maxima_paralelo' => $capMax,
                 'capacidad_minima_apertura' => $p->capacidad_minima_apertura,
-                'cupo_disponible' => $inscritos < $capEfectiva,
-                'cupos_disponibles' => max(0, $capEfectiva - $inscritos),
-                'estado' => $p->estado_paralelo,
-                'estado_paralelo' => $p->estado_paralelo,
+                'cupo_disponible'           => $inscritos < $capEfectiva,
+                'cupos_disponibles'         => max(0, $capEfectiva - $inscritos),
+                'estado'                    => $p->estado_paralelo,
+                'estado_paralelo'           => $p->estado_paralelo,
             ];
         });
 
-        return response()->json($paralelos);
+        return response()->json($paginated);
     }
 
     public function store(Request $request)
@@ -217,13 +234,32 @@ class ParaleloController extends Controller
 
     public function show($id)
     {
-        $paralelo = Paralelo::with([
-            'nivel.programa.idioma',
-            'aula',
-            'horario',
-            'docenteActual.docente',
-            'inscripciones.estudiante.militar',
-        ])->findOrFail($id);
+        $paralelo = Paralelo::query()
+            ->select([
+                'id_paralelo',
+                'id_nivel',
+                'id_aula',
+                'id_horario',
+                'id_modalidad',
+                'id_gestion',
+                'codigo_paralelo',
+                'capacidad_maxima_paralelo',
+                'capacidad_minima_apertura',
+                'estado_paralelo',
+            ])
+            ->with([
+                'nivel:id_nivel,id_programa,nombre_nivel',
+                'nivel.programa:id_programa,id_idioma,nombre_programa',
+                'nivel.programa.idioma:id_idioma,nombre_idioma',
+                'aula:id_aula,nombre_aula',
+                'horario:id_horario,hora_inicio_horario,hora_fin_horario',
+                'docenteActual:id_asignacion,id_paralelo,id_docente,fecha_inicio_asignacion',
+                'docenteActual.docente:id_docente,nombre_docente,apellido_docente',
+                'inscripciones:id_inscripcion,id_estudiante,id_paralelo,estado_inscripcion',
+                'inscripciones.estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'inscripciones.estudiante.militar:id_estudiante,grado_militar,unidad_militar',
+            ])
+            ->findOrFail($id);
 
         return response()->json($paralelo);
     }

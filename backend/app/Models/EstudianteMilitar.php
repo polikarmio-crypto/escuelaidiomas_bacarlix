@@ -17,6 +17,11 @@ class EstudianteMilitar extends Model
         'id_militar_estudiante',
     ];
 
+    protected $hidden = [
+        'created_at',
+        'updated_at',
+    ];
+
     public function estudiante()
     {
         return $this->belongsTo(Estudiante::class, 'id_estudiante', 'id_estudiante');

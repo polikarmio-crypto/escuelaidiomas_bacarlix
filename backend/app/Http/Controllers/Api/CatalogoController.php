@@ -20,14 +20,14 @@ class CatalogoController extends Controller
     public function index()
     {
         return response()->json([
-            'gestiones'      => Gestion::orderBy('anio_gestion', 'desc')->get(),
-            'idiomas'        => Idioma::where('estado_idioma', 'Activo')->orderBy('nombre_idioma')->get(),
-            'tipos_programa' => TipoPrograma::where('estado_tipo_programa', 'Activo')->orderBy('nombre_tipo_programa')->get(),
-            'modalidades'    => Modalidad::all(),
-            'horarios'       => Horario::where('estado_horario', 'Activo')->orderBy('hora_inicio_horario')->get(),
-            'aulas'          => Aula::where('estado_aula', 'Activo')->orderBy('nombre_aula')->get(),
-            'tipos_pago'     => TipoPago::where('estado_tipo_pago', 'Activo')->orderBy('nombre_tipo_pago')->get(),
-            'cajas'          => Caja::orderBy('nombre_caja')->get(),
+            'gestiones'      => Gestion::select(['id_gestion', 'anio_gestion', 'estado_gestion'])->orderBy('anio_gestion', 'desc')->get(),
+            'idiomas'        => Idioma::select(['id_idioma', 'nombre_idioma', 'codigo_idioma', 'estado_idioma'])->where('estado_idioma', 'Activo')->orderBy('nombre_idioma')->get(),
+            'tipos_programa' => TipoPrograma::select(['id_tipo_programa', 'nombre_tipo_programa', 'estado_tipo_programa'])->where('estado_tipo_programa', 'Activo')->orderBy('nombre_tipo_programa')->get(),
+            'modalidades'    => Modalidad::select(['id_modalidad', 'nombre_modalidad'])->orderBy('id_modalidad')->get(),
+            'horarios'       => Horario::select(['id_horario', 'hora_inicio_horario', 'hora_fin_horario', 'estado_horario'])->where('estado_horario', 'Activo')->orderBy('hora_inicio_horario')->get(),
+            'aulas'          => Aula::select(['id_aula', 'nombre_aula', 'capacidad_aula', 'estado_aula'])->where('estado_aula', 'Activo')->orderBy('nombre_aula')->get(),
+            'tipos_pago'     => TipoPago::select(['id_tipo_pago', 'nombre_tipo_pago', 'estado_tipo_pago'])->where('estado_tipo_pago', 'Activo')->orderBy('nombre_tipo_pago')->get(),
+            'cajas'          => Caja::select(['id_caja', 'nombre_caja', 'ubicacion_caja'])->orderBy('nombre_caja')->get(),
         ]);
     }
 
@@ -417,7 +417,7 @@ class CatalogoController extends Controller
 
     public function modalidades()
     {
-        return response()->json(Modalidad::all());
+        return response()->json(Modalidad::select(['id_modalidad', 'nombre_modalidad'])->orderBy('id_modalidad')->get());
     }
 
     public function storeModalidad(Request $request)

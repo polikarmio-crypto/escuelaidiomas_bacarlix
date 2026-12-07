@@ -9,6 +9,7 @@ use App\Models\InscripcionLibro;
 use App\Models\Paralelo;
 use App\Models\Libro;
 use App\Services\AuditLogger;
+use App\Services\BatchPaginator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,7 @@ class InscripcionController extends Controller
                 'estado_inscripcion',
             ])
             ->with([
-                'estudiante:id_estudiante,ci_estudiante,nombre_estudiante,apellido_estudiante,tipo_estudiante,email_estudiante',
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
                 'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
                 'paralelo:id_paralelo,id_nivel,id_aula,codigo_paralelo',
                 'paralelo.nivel:id_nivel,id_programa,nombre_nivel',
@@ -39,7 +40,7 @@ class InscripcionController extends Controller
             ]);
 
         if ($request->filled('id_estudiante')) {
-            $query->where('id_estudiante', $request->id_estudiante);
+            $query->where('id_estudiante', (int) $request->id_estudiante);
         }
 
         if ($request->filled('email')) {
@@ -57,17 +58,30 @@ class InscripcionController extends Controller
         }
 
         if ($request->filled('id_paralelo')) {
-            $query->where('id_paralelo', $request->id_paralelo);
+            $query->where('id_paralelo', (int) $request->id_paralelo);
         }
 
-        $perPage = min(max((int) $request->get('per_page', 20), 1), 200);
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->whereHas('estudiante', function ($e) use ($search) {
+                    $e->where('nombre_estudiante', 'ilike', "%{$search}%")
+                      ->orWhere('apellido_estudiante', 'ilike', "%{$search}%")
+                      ->orWhere('codigo_eie', 'ilike', "%{$search}%");
+                })
+                ->orWhereHas('paralelo', function ($p) use ($search) {
+                    $p->where('codigo_paralelo', 'ilike', "%{$search}%")
+                      ->orWhereHas('nivel.programa.idioma', function ($i) use ($search) {
+                          $i->where('nombre_idioma', 'ilike', "%{$search}%");
+                      });
+                });
+            });
+        }
 
-        $inscripciones = $query
-            ->orderByDesc('fecha_inscripcion')
-            ->orderByDesc('id_inscripcion')
-            ->paginate($perPage);
+        $query->orderByDesc('fecha_inscripcion')
+            ->orderByDesc('id_inscripcion');
 
-        return response()->json($inscripciones);
+        return response()->json(BatchPaginator::paginate($query, $request));
     }
 
     public function inscribir(Request $request)
@@ -158,14 +172,24 @@ class InscripcionController extends Controller
 
     public function show($id)
     {
-        $inscripcion = Inscripcion::with([
-            'estudiante.militar',
-            'paralelo.nivel.programa.idioma',
-            'paralelo.docenteActual.docente',
-            'librosAvance.libro',
-            'librosAvance.evaluacion.docenteCalificador',
-            'examenNivel',
-        ])->findOrFail($id);
+        $inscripcion = Inscripcion::query()
+            ->select(['id_inscripcion', 'id_estudiante', 'id_paralelo', 'fecha_inscripcion', 'estado_inscripcion'])
+            ->with([
+                'estudiante:id_estudiante,codigo_eie,nombre_estudiante,apellido_estudiante,tipo_estudiante',
+                'estudiante.militar:id_estudiante,grado_militar,unidad_militar,id_militar_estudiante',
+                'paralelo:id_paralelo,id_nivel,codigo_paralelo',
+                'paralelo.nivel:id_nivel,id_programa,nombre_nivel',
+                'paralelo.nivel.programa:id_programa,id_idioma,nombre_programa',
+                'paralelo.nivel.programa.idioma:id_idioma,nombre_idioma',
+                'paralelo.docenteActual:id_asignacion,id_paralelo,id_docente',
+                'paralelo.docenteActual.docente:id_docente,nombre_docente,apellido_docente',
+                'librosAvance:id_inscripcion_libro,id_inscripcion,id_libro,estado_libro',
+                'librosAvance.libro:id_libro,numero_libro,nombre_libro',
+                'librosAvance.evaluacion:id_evaluacion_libro,id_inscripcion_libro,nota_final_libro,id_docente_calificador',
+                'librosAvance.evaluacion.docenteCalificador:id_docente,nombre_docente,apellido_docente',
+                'examenNivel:id_examen_nivel,id_inscripcion,nota_examen_nivel,estado_aprobacion',
+            ])
+            ->findOrFail($id);
 
         return response()->json($inscripcion);
     }
