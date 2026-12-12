@@ -9,6 +9,7 @@ export interface TacticalPageLoaderProps {
   moduleName: string;
   icon?: LucideIcon | null;
   onDismiss?: () => void;
+  fullScreen?: boolean;
 }
 
 export function TacticalPageLoader({
@@ -17,6 +18,7 @@ export function TacticalPageLoader({
   moduleName,
   icon: ModuleIcon,
   onDismiss,
+  fullScreen = false,
 }: TacticalPageLoaderProps) {
   if (!visible) return null;
 
@@ -29,7 +31,9 @@ export function TacticalPageLoader({
       aria-live="polite"
       aria-label={`Cargando módulo ${label}`}
       onClick={onDismiss}
-      className={`tactical-page-loader no-print fixed top-[50px] inset-x-0 bottom-0 lg:absolute lg:inset-0 z-40 flex items-center justify-center p-4 overflow-hidden select-none backdrop-blur-sm bg-[#F4F3EF]/85 dark:bg-[#0A0C0B]/85 transition-opacity duration-150 ease-out ${
+      className={`tactical-page-loader no-print ${
+        fullScreen ? 'fixed inset-0' : 'fixed top-[50px] inset-x-0 bottom-0 lg:absolute lg:inset-0'
+      } z-40 flex items-center justify-center p-4 overflow-hidden select-none backdrop-blur-sm bg-[#F4F3EF]/85 dark:bg-[#0A0C0B]/85 transition-opacity duration-150 ease-out ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100 cursor-wait'
       }`}
     >

@@ -272,6 +272,21 @@ Comprueba su estado con:
 docker compose ps
 ```
 
+### Opción alternativa: descargar las imágenes precompiladas desde Docker Hub
+
+Si no deseas compilar las imágenes localmente desde los `Dockerfile`, puedes descargar los contenedores precompilados desde Docker Hub para tener las imágenes listas en tu equipo:
+
+```bash
+docker pull postgres:16-alpine
+docker pull polikarmio/eie-backend:latest
+docker pull polikarmio/eie-frontend:latest
+docker pull polikarmio/eie-quarkus:latest
+```
+
+> **ADVERTENCIA CRÍTICA SOBRE LA BASE DE DATOS:**
+> - Descarga las imágenes únicamente como método alternativo de obtención de contenedores; **NO** ejecutes el proyecto directamente apuntando a contenedores aislados de Docker Hub sin inicializar y montar tu volumen local `pgdata` y la carpeta `./backups/` definidos en `docker-compose.yml`, ya que podrías quedarte sin base de datos o perder los registros persistidos.
+> - Después de descargar o actualizar las imágenes, levanta siempre el stack con `docker compose up -d` en la raíz del proyecto y verifica/migra tu base de datos local (`docker compose exec backend php artisan migrate --force`).
+
 ## 4. Preparar la base de datos
 
 Cuando PostgreSQL (`healthy`) y Laravel estén iniciados, genera la clave de cifrado (si falta), ejecuta las migraciones y asegura las tablas de caché de tokens:
@@ -396,10 +411,10 @@ El sistema cuenta con las siguientes cuentas base creadas en los seeders (contra
 
 | Correo | Rol | Descripción y Alcance |
 | --- | --- | --- |
-| `admin.mendez@ejercito.mil.bo` | ADMIN | Administrador principal (`Cnl. DAEN. Roberto Méndez Silva`) con acceso total al sistema, respaldos y auditoría |
-| `admin@ejercito.mil.bo` | ADMIN | Administrador general con acceso a todos los módulos, gestión completa de personal, respaldos y auditoría |
-| `jefe.academico@ejercito.mil.bo` | JEFE_ACADEMICO | Jefe académico, apertura de paralelos, rotaciones docentes y gestión de personal operativo (`Cajero` y `Almacenero`) |
-| `doc.rios@ejercito.mil.bo` | DOCENTE | Docente (solo ve sus propios paralelos, control de asistencia y estudiantes asignados) |
-| `cajero@ejercito.mil.bo` | CAJERO | Atención de ventanilla en cola FIFO, arqueos y cobro de aranceles |
-| `almacen@ejercito.mil.bo` | ALMACENERO | Control de inventario, alertas de stock y emisión única de órdenes de reposición de libros |
-| `est.mamani@ejercito.mil.bo` | ESTUDIANTE | Estudiante (solo ve sus calificaciones, distinciones y su propio paralelo asignado) |
+| `admin.mendez@ejercito.mil.bo` | `ADMIN` | Administrador principal (`Cnl. DAEN. Roberto Méndez Silva`) con acceso total al sistema, respaldos y auditoría |
+| `jef.banzer@ejercito.mil.bo` | `JEFE_ACADEMICO` | Jefe académico (`Tcnl. DEM. Hugo Banzer Rivera`), apertura de paralelos, rotaciones docentes y gestión de personal operativo |
+| `sec.morales@ejercito.mil.bo` | `SECRETARIA` | Secretaría académica (`Sgto. 1ro. Patricia Morales Guzmán`), registro estudiantil, inscripciones y consulta académica |
+| `doc.rios@ejercito.mil.bo` | `DOCENTE` | Docente (`Cap. Fernando Ríos Torrico`), solo ve sus propios paralelos, asistencia, calificaciones y analítica docente |
+| `caj.choquehuanca@ejercito.mil.bo` | `CAJERO` | Cajero (`Sof. My. David Choquehuanca`), atención de ventanilla en cola FIFO, arqueos y cobro de aranceles |
+| `alm.justiniano@ejercito.mil.bo` | `ALMACENERO` | Encargado de almacén (`Sgto. 2do. Marcelo Justiniano`), inventario, alertas ROP y órdenes de reposición |
+| `est.mamani@ejercito.mil.bo` | `ESTUDIANTE` | Estudiante (`Cad. Carlos Fernando Mamani`), calificaciones, distinciones, inscripciones y turnos en caja |

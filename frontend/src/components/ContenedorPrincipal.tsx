@@ -1104,47 +1104,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {transPhase !== 'idle' && TransIcon && (
-        <div
-          className={`military-curtain-backdrop curtain-${transPhase}`}
-          onClick={() => setTransPhase('idle')}
-          title="Haz clic para continuar de inmediato"
-        >
-          <div className="military-curtain-panel">
-            <div className="curtain-tactical-grid" />
-
-            <div className="curtain-hud-corner curtain-hud-top-left" />
-            <div className="curtain-hud-corner curtain-hud-top-right" />
-            <div className="curtain-hud-corner curtain-hud-bottom-left" />
-            <div className="curtain-hud-corner curtain-hud-bottom-right" />
-
-            <div className="curtain-core">
-              <div className="curtain-radar-ring">
-                <div className="curtain-radar-dial" />
-                <div className="curtain-radar-dial-inner" />
-                <div className="curtain-emblem-badge">
-                  <img src="/images/logos/logo-eie.png" alt="EIE" style={{ width: 56, height: 56, objectFit: 'contain' }} />
-                </div>
-              </div>
-
-              <div className="curtain-module-tag">Sistema Académico EIE</div>
-
-              <h2 className="curtain-module-title">{transLabel}</h2>
-
-              <div className="curtain-divider-gold" />
-
-              <p className="curtain-institution">
-                Escuela de Idiomas del Ejército &bull; CEDMIL
-              </p>
-
-              <div className="curtain-status-indicator">
-                <div className="curtain-status-dot" />
-                <span>CARGANDO...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <TacticalPageLoader
+        visible={transPhase !== 'idle'}
+        fadingOut={transPhase === 'leaving'}
+        moduleName={transLabel}
+        icon={TransIcon}
+        fullScreen
+        onDismiss={() => setTransPhase('idle')}
+      />
     </div>
   );
 }
