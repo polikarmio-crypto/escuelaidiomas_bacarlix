@@ -6,6 +6,10 @@ import Providers from '../components/Proveedores';
 export const metadata: Metadata = {
   title: 'Escuela de Idiomas del Ejército | SACA',
   description: 'Sistema de Gestión Académica - Escuela de Idiomas del Ejército de Bolivia',
+  icons: {
+    icon: '/images/logos/logo-eie.png',
+    apple: '/images/logos/logo-eie.png',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

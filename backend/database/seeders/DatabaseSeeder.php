@@ -26,6 +26,7 @@ class DatabaseSeeder extends Seeder
             ['estado_gestion' => 'Cerrada', 'updated_at' => $now, 'created_at' => $now]
         );
         $idGestion2026 = (int) DB::table('gestion')->where('anio_gestion', 2026)->value('id_gestion');
+        $idGestion2025 = (int) DB::table('gestion')->where('anio_gestion', 2025)->value('id_gestion');
 
         // 2. Idiomas (idempotente)
         $idiomasData = [
@@ -503,14 +504,218 @@ class DatabaseSeeder extends Seeder
             'Plaza 25 de Mayo #115, Sucre',
         ];
 
+        $reciboSeq = (int) (DB::table('pago')->max('id_pago') ?? 0) + 1;
+
+        // 11B. Paralelos históricos de Gestión 2025 (Cerrados) y 120 estudiantes históricos 2025 (idempotente)
+        $paralelos2025List = [];
+        foreach (array_slice($nivelIds, 0, 12) as $nivIdx => $nivInfo) {
+            $codPrefix = mb_substr($nivInfo['idioma'], 0, 3, 'UTF-8');
+            $codPar25 = sprintf('2025-%s-%d01-A', mb_strtoupper($codPrefix, 'UTF-8'), $nivIdx + 1);
+            $idAula = $aulaIds[$nivIdx % count($aulaIds)];
+            $idHorario = $horarioIds[$nivIdx % count($horarioIds)];
+            $idMod = $modalidades[$nivIdx % count($modalidades)];
+            $docAsignado = $docenteIds[$nivIdx % count($docenteIds)];
+
+            DB::table('paralelo')->updateOrInsert(
+                ['codigo_paralelo' => $codPar25],
+                [
+                    'id_nivel'                  => $nivInfo['id_nivel'],
+                    'id_aula'                   => $idAula,
+                    'id_horario'                => $idHorario,
+                    'id_modalidad'              => $idMod,
+                    'id_gestion'                => $idGestion2025,
+                    'capacidad_maxima_paralelo' => 30,
+                    'capacidad_minima_apertura' => 10,
+                    'estado_paralelo'           => 'Cerrado',
+                    'deleted_at'                => null,
+                    'created_at'                => Carbon::create(2025, 2, 1, 8, 0, 0),
+                    'updated_at'                => Carbon::create(2025, 11, 30, 18, 0, 0),
+                ]
+            );
+            $idPar25 = (int) DB::table('paralelo')->where('codigo_paralelo', $codPar25)->value('id_paralelo');
+
+            if (!DB::table('asignacion_docente_paralelo')->where('id_paralelo', $idPar25)->exists()) {
+                DB::table('asignacion_docente_paralelo')->insert([
+                    'id_paralelo'             => $idPar25,
+                    'id_docente'              => $docAsignado,
+                    'fecha_inicio_asignacion' => '2025-02-05',
+                    'fecha_fin_asignacion'    => '2025-11-30',
+                    'created_at'              => Carbon::create(2025, 2, 5, 8, 0, 0),
+                    'updated_at'              => Carbon::create(2025, 11, 30, 18, 0, 0),
+                ]);
+            }
+
+            $paralelos2025List[] = [
+                'id_paralelo'     => $idPar25,
+                'codigo_paralelo' => $codPar25,
+                'id_nivel'        => $nivInfo['id_nivel'],
+                'idioma'          => $nivInfo['idioma'],
+                'libros'          => $nivInfo['libros'],
+                'docente'         => $docAsignado,
+            ];
+        }
+
+        $totalEstudiantes2025 = 120;
+        if (!DB::table('estudiante')->where('codigo_eie', 'EIE-2025-00001')->exists()) {
+            for ($i = 1; $i <= $totalEstudiantes2025; $i++) {
+                $codigoEie25 = sprintf('EIE-2025-%05d', $i);
+                $esMilitar25 = ($i <= 70);
+                $tipoEst25 = $esMilitar25 ? 'Militar' : 'Civil';
+                $esVaron = ($i % 3 !== 0);
+                $nombre = $esVaron ? $nombresVarones[($i + 3) % count($nombresVarones)] : $nombresMujeres[($i + 2) % count($nombresMujeres)];
+                $apellidoP = $apellidosBolivianos[($i + 5) % count($apellidosBolivianos)];
+                $apellidoM = $apellidosBolivianos[(($i + 5) * 3) % count($apellidosBolivianos)];
+                $depto = $departamentos[$i % count($departamentos)];
+                $ciNumero = 2000000 + ($i * 1103);
+                $ciEst25 = "{$ciNumero} {$depto}";
+                $anioNac = $esMilitar25 ? mt_rand(1984, 2003) : mt_rand(1991, 2005);
+                $fechaNac = sprintf('%04d-%02d-%02d', $anioNac, mt_rand(1, 12), mt_rand(1, 28));
+                $telefono = '+591 ' . (($i % 2 === 0) ? '7' : '6') . str_pad((string) (2000000 + $i * 617), 7, '0', STR_PAD_LEFT);
+                $nomSlug = strtolower(substr(str_replace(' ', '', $nombre), 0, 1));
+                $apeSlug = strtolower(str_replace([' ', 'ñ', 'á', 'é', 'í', 'ó', 'ú'], ['', 'n', 'a', 'e', 'i', 'o', 'u'], $apellidoP));
+                $email25 = $esMilitar25 ? "{$nomSlug}.{$apeSlug}25{$i}@ejercito.mil.bo" : "{$nomSlug}.{$apeSlug}25{$i}@gmail.com";
+                $direccion = $esMilitar25 ? $unidadesMilitares[$i % count($unidadesMilitares)] : $direccionesCiviles[$i % count($direccionesCiviles)];
+                $mes25 = (($i - 1) % 10) + 2;
+                $fechaIns25 = Carbon::create(2025, $mes25, (($i - 1) % 25) + 1, 9, 0, 0);
+
+                $idEst25 = (int) DB::table('estudiante')->insertGetId([
+                    'codigo_eie'                  => $codigoEie25,
+                    'ci_estudiante'               => $ciEst25,
+                    'nombre_estudiante'           => $nombre,
+                    'apellido_estudiante'         => "{$apellidoP} {$apellidoM}",
+                    'fecha_nacimiento_estudiante' => $fechaNac,
+                    'telefono_estudiante'         => $telefono,
+                    'email_estudiante'            => $email25,
+                    'direccion_estudiante'        => $direccion,
+                    'tipo_estudiante'             => $tipoEst25,
+                    'created_at'                  => $fechaIns25,
+                    'updated_at'                  => $fechaIns25,
+                ], 'id_estudiante');
+
+                if ($esMilitar25) {
+                    DB::table('estudiante_militar')->updateOrInsert(
+                        ['id_estudiante' => $idEst25],
+                        [
+                            'grado_militar'         => $gradosMilitares[$i % count($gradosMilitares)],
+                            'unidad_militar'        => $unidadesMilitares[$i % count($unidadesMilitares)],
+                            'id_militar_estudiante' => sprintf('EIE-MIL-2025-%04d', $i),
+                            'created_at'            => $fechaIns25,
+                            'updated_at'            => $fechaIns25,
+                        ]
+                    );
+                }
+
+                $par25 = $paralelos2025List[($i - 1) % count($paralelos2025List)];
+                $idIns25 = (int) DB::table('inscripcion')->insertGetId([
+                    'id_estudiante'      => $idEst25,
+                    'id_paralelo'        => $par25['id_paralelo'],
+                    'fecha_inscripcion'  => $fechaIns25->toDateString(),
+                    'estado_inscripcion' => 'Concluida',
+                    'created_at'         => $fechaIns25,
+                    'updated_at'         => Carbon::create(2025, 11, 28, 17, 0, 0),
+                ], 'id_inscripcion');
+
+                foreach ($par25['libros'] as $idxL => $idLib25) {
+                    $notaEx = mt_rand(58, 96);
+                    $notaOr = mt_rand(65, 98);
+                    $notaPa = mt_rand(70, 100);
+                    $notaFin = round(($notaEx * 0.8) + ($notaOr * 0.1) + ($notaPa * 0.1), 2);
+                    $idInsLib25 = (int) DB::table('inscripcion_libro')->insertGetId([
+                        'id_inscripcion'     => $idIns25,
+                        'id_libro'           => $idLib25,
+                        'fecha_inicio_libro' => $fechaIns25->copy()->addMonths($idxL * 2)->toDateString(),
+                        'fecha_fin_libro'    => $fechaIns25->copy()->addMonths(($idxL * 2) + 2)->toDateString(),
+                        'estado_libro'       => $notaFin >= 71 ? 'Aprobado' : 'Reprobado',
+                        'created_at'         => $fechaIns25,
+                        'updated_at'         => Carbon::create(2025, 11, 25, 16, 0, 0),
+                    ], 'id_inscripcion_libro');
+
+                    DB::table('evaluacion_libro')->updateOrInsert(
+                        ['id_inscripcion_libro' => $idInsLib25],
+                        [
+                            'nota_examen_libro'        => $notaEx,
+                            'nota_defensa_oral'        => $notaOr,
+                            'nota_participacion_libro' => $notaPa,
+                            'nota_final_libro'         => $notaFin,
+                            'id_docente_calificador'   => $par25['docente'],
+                            'fecha_evaluacion_libro'   => Carbon::create(2025, min(11, $mes25 + 1), 20)->toDateString(),
+                            'created_at'               => $fechaIns25,
+                            'updated_at'               => Carbon::create(2025, 11, 25, 16, 0, 0),
+                        ]
+                    );
+                }
+
+                $notaNivel25 = mt_rand(55, 95);
+                DB::table('examen_nivel')->insert([
+                    'id_inscripcion'         => $idIns25,
+                    'nota_examen_nivel'      => $notaNivel25,
+                    'id_docente_calificador' => $par25['docente'],
+                    'fecha_examen_nivel'     => '2025-11-28',
+                    'estado_examen_nivel'    => $notaNivel25 >= 71 ? 'Aprobado' : 'Reprobado',
+                    'created_at'             => Carbon::create(2025, 11, 28, 16, 0, 0),
+                    'updated_at'             => Carbon::create(2025, 11, 28, 16, 0, 0),
+                ]);
+
+                foreach (['2025-03-10', '2025-06-16', '2025-09-15'] as $fIdx => $fAsis25) {
+                    $estadoAsis25 = ($i % 9 === 0 && $fIdx === 1) ? 'Falta' : (($i % 7 === 0 && $fIdx === 2) ? 'Atraso' : 'Presente');
+                    DB::table('asistencia')->updateOrInsert(
+                        ['id_inscripcion' => $idIns25, 'fecha_asistencia' => $fAsis25],
+                        [
+                            'id_paralelo'       => $par25['id_paralelo'],
+                            'id_estudiante'     => $idEst25,
+                            'id_docente'        => $par25['docente'],
+                            'estado_asistencia' => $estadoAsis25,
+                            'observacion'       => $estadoAsis25 === 'Presente' ? 'Asistencia regular 2025' : 'Registro histórico 2025',
+                            'created_at'        => Carbon::parse($fAsis25),
+                            'updated_at'        => Carbon::parse($fAsis25),
+                        ]
+                    );
+                }
+
+                if ($esMilitar25) {
+                    DB::table('pago')->insert([
+                        'numero_recibo'    => sprintf('REC-2025-%06d', $reciboSeq++),
+                        'id_estudiante'    => $idEst25,
+                        'id_tipo_pago'     => $idPagoBeca,
+                        'id_inscripcion'   => $idIns25,
+                        'id_gestion'       => $idGestion2025,
+                        'id_caja'          => $idCaja1,
+                        'monto_pago'       => 0.00,
+                        'metodo_pago'      => 'Beca Institucional',
+                        'estado_pago'      => 'EXENTO_BECA',
+                        'observacion_pago' => 'Beca Militar 100% Exenta (Gestión 2025)',
+                        'fecha_pago'       => $fechaIns25,
+                        'created_at'       => $fechaIns25,
+                        'updated_at'       => $fechaIns25,
+                    ]);
+                } else {
+                    DB::table('pago')->insert([
+                        'numero_recibo'    => sprintf('REC-2025-%06d', $reciboSeq++),
+                        'id_estudiante'    => $idEst25,
+                        'id_tipo_pago'     => $idPagoMatricula,
+                        'id_inscripcion'   => $idIns25,
+                        'id_gestion'       => $idGestion2025,
+                        'id_caja'          => $idCaja2,
+                        'monto_pago'       => 260.00,
+                        'metodo_pago'      => ($i % 2 === 0) ? 'Efectivo' : 'QR / Transferencia',
+                        'estado_pago'      => 'PAGADO',
+                        'observacion_pago' => 'Matrícula regular gestión 2025',
+                        'fecha_pago'       => $fechaIns25,
+                        'created_at'       => $fechaIns25,
+                        'updated_at'       => $fechaIns25,
+                    ]);
+                }
+            }
+        }
+
+        // 12. Estudiantes, Inscripciones, Evaluaciones y Pagos Gestión 2026 (idempotente)
         $totalEstudiantesObjetivo = 450;
         $totalMilitares = 280;
         $totalCiviles = 170;
 
-        $reciboSeq = (int) (DB::table('pago')->max('id_pago') ?? 0) + 1;
-        $estudiantesExistentesCount = (int) DB::table('estudiante')->count();
+        $estudiantes2026Count = (int) DB::table('estudiante')->where('codigo_eie', 'like', 'EIE-2026-%')->count();
 
-        if ($estudiantesExistentesCount < $totalEstudiantesObjetivo) {
+        if ($estudiantes2026Count < $totalEstudiantesObjetivo) {
             for ($i = 1; $i <= $totalEstudiantesObjetivo; $i++) {
                 $codigoEie = sprintf('EIE-2026-%05d', $i);
                 $yaEst = DB::table('estudiante')->where('codigo_eie', $codigoEie)->first();
@@ -569,43 +774,75 @@ class DatabaseSeeder extends Seeder
                 }
 
                 $paraleloElegido = $paralelosList[($i - 1) % count($paralelosList)];
+                $mesIns26 = (($i - 1) % 12) + 1;
+                $diaIns26 = (($i - 1) % 26) + 1;
+                $fechaIns26 = Carbon::create(2026, $mesIns26, $diaIns26, 9, 0, 0);
                 $idIns = (int) DB::table('inscripcion')->insertGetId([
                     'id_estudiante'      => $idEst,
                     'id_paralelo'        => $paraleloElegido['id_paralelo'],
-                    'fecha_inscripcion'  => Carbon::now()->subDays(mt_rand(15, 45))->toDateString(),
+                    'fecha_inscripcion'  => $fechaIns26->toDateString(),
                     'estado_inscripcion' => 'Activa',
-                    'created_at'         => $now,
+                    'created_at'         => $fechaIns26,
                     'updated_at'         => $now,
                 ], 'id_inscripcion');
 
                 if (!empty($paraleloElegido['libros'])) {
-                    $idLibroElegido = $paraleloElegido['libros'][0];
-                    $idInsLib = (int) DB::table('inscripcion_libro')->insertGetId([
-                        'id_inscripcion'     => $idIns,
-                        'id_libro'           => $idLibroElegido,
-                        'fecha_inicio_libro' => Carbon::now()->subDays(mt_rand(10, 30))->toDateString(),
-                        'fecha_fin_libro'    => ($i % 3 === 0) ? Carbon::now()->subDays(mt_rand(1, 5))->toDateString() : null,
-                        'estado_libro'       => ($i % 3 === 0) ? 'Aprobado' : 'En curso',
-                        'created_at'         => $now,
-                        'updated_at'         => $now,
-                    ], 'id_inscripcion_libro');
+                    // Para los primeros 60 estudiantes de 2026 generamos trayectoria completa de múltiples libros (para H3)
+                    $librosParaEvaluar = ($i <= 60)
+                        ? DB::table('libro')->orderBy('id_libro')->limit(4)->pluck('id_libro')->all()
+                        : [$paraleloElegido['libros'][0]];
 
-                    $notaExamen = mt_rand(65, 98);
-                    $notaOral   = mt_rand(70, 100);
-                    $notaPart   = mt_rand(75, 100);
-                    $notaFinal  = round(($notaExamen * 0.8) + ($notaOral * 0.1) + ($notaPart * 0.1), 2);
+                    foreach ($librosParaEvaluar as $lIdx => $idLibroEvaluar) {
+                        $idInsLib = (int) DB::table('inscripcion_libro')->insertGetId([
+                            'id_inscripcion'     => $idIns,
+                            'id_libro'           => $idLibroEvaluar,
+                            'fecha_inicio_libro' => $fechaIns26->copy()->addDays($lIdx * 12)->toDateString(),
+                            'fecha_fin_libro'    => ($lIdx < count($librosParaEvaluar) - 1 || $i % 3 === 0) ? $fechaIns26->copy()->addDays(($lIdx + 1) * 12)->toDateString() : null,
+                            'estado_libro'       => ($lIdx < count($librosParaEvaluar) - 1 || $i % 3 === 0) ? 'Aprobado' : 'En curso',
+                            'created_at'         => $now,
+                            'updated_at'         => $now,
+                        ], 'id_inscripcion_libro');
 
-                    DB::table('evaluacion_libro')->updateOrInsert(
-                        ['id_inscripcion_libro' => $idInsLib],
+                        if ($i <= 20) {
+                            // Trayectorias descendentes reales para detección temprana de riesgo H3
+                            $baseDesc = [80, 75, 69, 62];
+                            $notaExamen = $baseDesc[$lIdx % count($baseDesc)] - ($i % 5);
+                        } else {
+                            $notaExamen = mt_rand(65, 98);
+                        }
+                        $notaOral   = mt_rand(70, 100);
+                        $notaPart   = mt_rand(75, 100);
+                        $notaFinal  = round(($notaExamen * 0.8) + ($notaOral * 0.1) + ($notaPart * 0.1), 2);
+
+                        DB::table('evaluacion_libro')->updateOrInsert(
+                            ['id_inscripcion_libro' => $idInsLib],
+                            [
+                                'nota_examen_libro'        => $notaExamen,
+                                'nota_defensa_oral'        => $notaOral,
+                                'nota_participacion_libro' => $notaPart,
+                                'nota_final_libro'         => $notaFinal,
+                                'id_docente_calificador'   => $paraleloElegido['docente'],
+                                'fecha_evaluacion_libro'   => Carbon::now()->subDays(max(1, 25 - ($lIdx * 5)))->toDateString(),
+                                'created_at'               => $now,
+                                'updated_at'               => $now,
+                            ]
+                        );
+                    }
+                }
+
+                // Asistencia reciente en Gestión 2026
+                foreach ([Carbon::today()->toDateString(), Carbon::yesterday()->toDateString()] as $aIdx => $fAsis26) {
+                    $estadoAsis26 = ($i % 11 === 0 && $aIdx === 0) ? 'Falta' : (($i % 8 === 0 && $aIdx === 1) ? 'Atraso' : 'Presente');
+                    DB::table('asistencia')->updateOrInsert(
+                        ['id_inscripcion' => $idIns, 'fecha_asistencia' => $fAsis26],
                         [
-                            'nota_examen_libro'        => $notaExamen,
-                            'nota_defensa_oral'        => $notaOral,
-                            'nota_participacion_libro' => $notaPart,
-                            'nota_final_libro'         => $notaFinal,
-                            'id_docente_calificador'   => $paraleloElegido['docente'],
-                            'fecha_evaluacion_libro'   => Carbon::now()->subDays(mt_rand(1, 10))->toDateString(),
-                            'created_at'               => $now,
-                            'updated_at'               => $now,
+                            'id_paralelo'       => $paraleloElegido['id_paralelo'],
+                            'id_estudiante'     => $idEst,
+                            'id_docente'        => $paraleloElegido['docente'],
+                            'estado_asistencia' => $estadoAsis26,
+                            'observacion'       => $estadoAsis26 === 'Presente' ? 'Asistencia regular' : 'Justificación pendiente',
+                            'created_at'        => $now,
+                            'updated_at'        => $now,
                         ]
                     );
                 }
@@ -768,7 +1005,11 @@ class DatabaseSeeder extends Seeder
 
         // 15. Usuarios base con roles canónicos estandarizados (idempotente)
         $passwordHash = Hash::make('Password123!');
-        $primerEstudianteId = DB::table('estudiante')->orderBy('id_estudiante')->value('id_estudiante');
+        $primerEstudianteId = DB::table('estudiante')
+            ->where('codigo_eie', 'like', 'EIE-2026-%')
+            ->orderBy('id_estudiante')
+            ->value('id_estudiante')
+            ?? DB::table('estudiante')->orderBy('id_estudiante')->value('id_estudiante');
 
         $usuariosBase = [
             [

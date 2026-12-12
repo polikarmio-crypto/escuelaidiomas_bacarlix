@@ -15,7 +15,8 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { useAuthRole, RolUsuario, ROLES_CONFIG, normalizarRolFrontend } from '@/context/SesionContext';
+import { useAuthRole, RolUsuario, normalizarRolFrontend } from '@/context/SesionContext';
+import TacticalPageLoader from '@/components/workspace/PantallaCarga';
 
 const EMAIL_PREFIX_TO_ROLE: Record<string, RolUsuario> = {
   admin: 'ADMIN',
@@ -147,8 +148,8 @@ export default function LoginPage() {
         iniciarSesion({
           id: u.id_usuario,
           email: u.email_usuario || emailTrim,
-          nombre: u.nombre_usuario || ROLES_CONFIG[rolDetectado]?.nombrePorDefecto,
-          ci: u.ci || ROLES_CONFIG[rolDetectado]?.ciPorDefecto,
+          nombre: u.nombre_usuario || emailTrim,
+          ci: u.ci || '',
           rol: rolDetectado,
           id_estudiante: u.id_estudiante ?? null,
           id_docente: u.id_docente ?? null,
@@ -485,7 +486,11 @@ export default function LoginPage() {
 
         <button
           type="button"
-          onClick={() => signIn('google', { callbackUrl: '/dashboard' }, { prompt: 'select_account' })}
+          disabled={loading}
+          onClick={() => {
+            setLoading(true);
+            signIn('google', { callbackUrl: '/dashboard' }, { prompt: 'select_account' });
+          }}
           style={{
             width: '100%',
             padding: '0.65rem',
@@ -529,6 +534,13 @@ export default function LoginPage() {
           <span>Acceso cifrado y registrado bajo normativa institucional CEDMIL</span>
         </div>
       </div>
+
+      <TacticalPageLoader
+        visible={loading}
+        moduleName="AUTENTICACIÓN"
+        icon={Shield}
+        fullScreen
+      />
     </div>
   );
 }

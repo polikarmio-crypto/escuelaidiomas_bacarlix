@@ -461,7 +461,7 @@ export default function CajasPage() {
   const handleEjecutarArqueo = () => {
     setArqueoConfirmado({
       ...arqueoStats,
-      cajero: usuario?.nombre || rolConfig.nombrePorDefecto,
+      cajero: usuario?.nombre || usuario?.email || 'Cajero',
       caja: cajas.find((c) => c.id_caja === cajaActivaId)?.nombre_caja || 'Ventanilla 1',
       codigoArqueo: `ARQ-CEDMIL-${Date.now().toString().slice(-6)}`,
     });
@@ -678,7 +678,7 @@ export default function CajasPage() {
 
             <div className="border-t border-[var(--border-fine)] pt-2 text-xs text-[var(--text-muted)] font-mono flex justify-between">
               <span>Esperando atención: <strong className="text-[var(--text-main)]">{colaEspera.length}</strong></span>
-              <span>Tiempo medio: ~{Math.max(1, Math.min(120, Math.round(Number(metricas?.promedio_espera_minutos_Wq) || 5)))} min</span>
+              <span>Tiempo medio: ~{Math.max(0, Math.min(120, Math.round(Number(metricas?.promedio_espera_minutos_Wq) || 0)))} min</span>
             </div>
           </div>
         </div>
@@ -1252,7 +1252,7 @@ export default function CajasPage() {
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border-fine)] rounded-[2px]">
                   <span className="text-xs uppercase font-mono text-zinc-500 block">Responsable de Caja</span>
                   <p className="text-sm font-bold text-[var(--text-main)] mt-1 truncate">
-                    {usuario?.nombre || rolConfig.nombrePorDefecto}
+                    {usuario?.nombre || usuario?.email || 'Cajero'}
                   </p>
                   <span className="text-xs text-[#D97706] dark:text-[#F59E0B] font-mono">Rol // {rolConfig.titulo}</span>
                 </div>
