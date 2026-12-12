@@ -278,9 +278,9 @@ Si no deseas compilar las imágenes localmente desde los `Dockerfile`, puedes de
 
 ```bash
 docker pull postgres:16-alpine
-docker pull polikarmio/eie-backend:latest
-docker pull polikarmio/eie-frontend:latest
-docker pull polikarmio/eie-quarkus:latest
+docker pull p0likarmio/eie-backend:latest
+docker pull p0likarmio/eie-frontend:latest
+docker pull p0likarmio/eie-quarkus:latest
 ```
 
 > **ADVERTENCIA CRÍTICA SOBRE LA BASE DE DATOS:**
